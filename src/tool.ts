@@ -1,3 +1,4 @@
+import { Parser, JsonSchema } from 'cast.ts'
 import {
   ChatCompletionMessageToolCall,
   ChatCompletionTool,
@@ -6,15 +7,21 @@ import {
 } from 'openai/resources/chat/completions'
 
 type FunctionTool<T> = ChatCompletionFunctionTool & {
-  callback: (args: T) => Promise<string>
+  callback: (args: T) => string | Promise<string>
 }
 
 export type AddFunctionArgs<T> = {
   name: string
   description: string
-  parameters: ChatCompletionFunctionTool['function']['parameters']
-  callback: (args: T) => Promise<string>
-}
+} & (
+  | {
+      parameters: Parser<T> | Required<Parser<T>>['jsonSchema']
+      callback: (args: T) => string | Promise<string>
+    }
+  | {
+      callback: () => string | Promise<string>
+    }
+)
 
 export type ToolCall = ChatCompletionMessageToolCall & {
   index: number
@@ -30,14 +37,35 @@ export class ToolRegistry {
     if (this.functions.has(func.name)) {
       console.warn(`overriding function: ${func.name}`)
     }
+    let parser: Parser<T> | undefined =
+      'parameters' in func
+        ? 'parse' in func.parameters
+          ? func.parameters
+          : undefined
+        : undefined
+    let parameters: JsonSchema | undefined =
+      'parameters' in func
+        ? 'jsonSchema' in func.parameters
+          ? func.parameters.jsonSchema
+          : func.parameters
+        : undefined
+    let callback = parser
+      ? (args: T) => {
+          if (typeof args === 'string') {
+            args = JSON.parse(args)
+          }
+          args = parser.parse(args)
+          return func.callback(args)
+        }
+      : func.callback
     let tool: FunctionTool<T> = {
       type: 'function',
       function: {
         name: func.name,
         description: func.description,
-        parameters: func.parameters,
+        parameters,
       },
-      callback: func.callback,
+      callback,
     }
     this.tools.push(tool)
     this.functions.set(func.name, tool)
