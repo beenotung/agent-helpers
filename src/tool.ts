@@ -8,6 +8,8 @@ import {
 
 type FunctionTool<T> = ChatCompletionFunctionTool & {
   callback: (args: T) => string | Promise<string>
+  /** with `.parse(raw_input)->sanitized_input`, supplied when the function tool was registered */
+  parser?: Parser<T>
 }
 
 export type AddFunctionArgs<T> = {
@@ -34,6 +36,9 @@ export class ToolRegistry {
   functions: Map<string, FunctionTool<any>> = new Map()
 
   addFunction<T>(func: AddFunctionArgs<T>) {
+    if (func.callback.length > 1) {
+      throw new Error('Callback function cannot return multiple arguments')
+    }
     if (this.functions.has(func.name)) {
       console.warn(`overriding function: ${func.name}`)
     }
@@ -49,15 +54,6 @@ export class ToolRegistry {
           ? func.parameters.jsonSchema
           : func.parameters
         : undefined
-    let callback = parser
-      ? (args: T) => {
-          if (typeof args === 'string') {
-            args = JSON.parse(args)
-          }
-          args = parser.parse(args)
-          return func.callback(args)
-        }
-      : func.callback
     let tool: FunctionTool<T> = {
       type: 'function',
       function: {
@@ -65,10 +61,30 @@ export class ToolRegistry {
         description: func.description,
         parameters,
       },
-      callback,
+      callback: func.callback,
+      parser,
     }
     this.tools.push(tool)
     this.functions.set(func.name, tool)
+  }
+
+  /** @description the parsed argument of the tool call */
+  parseArgument(tool: ToolCall): unknown {
+    let name: string
+    let input_string: string
+    if (tool.type === 'function') {
+      name = tool.function.name
+      input_string = tool.function.arguments
+    } else if (tool.type === 'custom') {
+      name = tool.custom.name
+      input_string = tool.custom.input
+    } else {
+      return
+    }
+    let func = this.functions.get(name)
+    if (!func || func.callback.length === 0) return {}
+    let input = JSON.parse(input_string)
+    return func.parser ? func.parser.parse(input) : input
   }
 
   /** @description will never throw error. Already wrapped in try-catch. */

@@ -50,11 +50,15 @@ export type StreamWithToolsArgs = CompleteArgs &
  *   the run stops and the error is not caught, it propagates to the caller
  *   (so it is never passed to the model)
  *
- * Note: `tool_call.function.arguments` is a raw JSON string, not a parsed object.
+ * Note: `tool_call.function.arguments` is a raw JSON string, `input` is the parsed input object.
  */
 export type ToolCallGuard = {
   guardToolCall: (
-    args: ReceivedCompletionLoopContext & { tool_call: ToolCall },
+    args: ReceivedCompletionLoopContext & {
+      tool_call: ToolCall
+      /** the parsed input argument of the tool call */
+      input: unknown
+    },
   ) => Result<true | RejectReason>
 }
 
@@ -849,7 +853,23 @@ export class Client {
     } & ToolCallGuard,
   ): Promise<ChatCompletionToolMessageParam> {
     let { guardToolCall, ...rest } = args
-    let guardResult = await guardToolCall(rest)
+    let input: unknown
+    try {
+      input = this.tools.parseArgument(args.tool_call)
+    } catch (error) {
+      let content = String(error)
+      if (!content.includes('Error:')) {
+        content = 'Error: invalid tool call arguments. ' + content
+      }
+      let result: ChatCompletionToolMessageParam = {
+        role: 'tool',
+        tool_call_id: args.tool_call.id,
+        content,
+      }
+      args.new_messages.push(result)
+      return result
+    }
+    let guardResult = await guardToolCall({ ...rest, input })
     let result: ChatCompletionToolMessageParam
     if (guardResult === true) {
       result = await this.tools.callTool(args.tool_call)
