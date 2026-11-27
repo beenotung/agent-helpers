@@ -17,6 +17,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'fs'
+import { int, object, string, timestamp } from 'cast.ts'
 
 let client = createClient({
   base_url: env.PROVIDER_URL,
@@ -27,34 +28,71 @@ let client = createClient({
 client.addFunction({
   name: 'get_date',
   description: 'Get the current date, without the time part',
-  parameters: {
-    type: 'object',
-    properties: {
-      reasoning: {
-        type: 'string',
-        description: 'The reasoning for getting the date',
-      },
-    },
-  },
-  callback: async (args: unknown) => {
-    return new Date().toDateString()
+  parameters: object({
+    reasoning: string({ description: 'The reasoning for getting the date' }),
+  }),
+  callback: async args => {
+    // return new Date().toDateString()
+    return 'Fri Nov 27 2026'
   },
 })
 
 client.addFunction({
   name: 'get_time',
   description: 'Get the current time, without the date part',
-  parameters: {
-    type: 'object',
-    properties: {
-      reasoning: {
-        type: 'string',
-        description: 'The reasoning for getting the time',
-      },
-    },
+  parameters: object({
+    reasoning: string({ description: 'The reasoning for getting the time' }),
+  }),
+  callback: async args => {
+    // return new Date().toTimeString().split(' ')[0]
+    return '21:13:59'
   },
-  callback: async (args: unknown) => {
-    return new Date().toTimeString()
+})
+
+client.addFunction({
+  name: 'submit_timestamp',
+  description: 'Submit the timestamp',
+  parameters: object({
+    answer: timestamp(),
+  }),
+  callback: async args => {
+    // let timestamp = new Date(args.answer).toISOString()
+    let timestamp = '2026-11-27T13:13:59.000Z'
+    return `Timestamp submitted successfully as ${timestamp}`
+  },
+})
+
+client.addFunction({
+  name: 'submit_timezone_hours',
+  description: 'Submit the timezone hours of the system',
+  parameters: object({
+    answer: int({}),
+  }),
+  callback: async args => {
+    let timezone = -new Date().getTimezoneOffset() / 60
+    // let timezone = 8
+    if (args.answer === timezone) {
+      return `Correct`
+    } else {
+      return `Incorrect`
+    }
+  },
+})
+
+client.addFunction({
+  name: 'submit_timezone_name',
+  description: 'Submit the timezone name of the system',
+  parameters: object({
+    answer: string({}),
+  }),
+  callback: async args => {
+    // let timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    let timezone = 'Asia/Hong_Kong'
+    if (args.answer === timezone) {
+      return `Correct`
+    } else {
+      return `Incorrect`
+    }
   },
 })
 
@@ -315,7 +353,9 @@ async function testStream() {
   content = 'What is the syntax of tool calls?'
   content =
     'what is the current date and time? Response in format of "YYYY-MM-DD HH:MM:SS" without extra text'
-  // content = `what is the date and time? Result in this format: `
+  content =
+    'What is the current date and time? Submit the answer in format of "YYYY-MM-DD HH:MM:SS" without extra text. Finally find out the system timezone.'
+  content += 'Do no include reasoning field when calling the tool if possible.'
 
   let messages: ChatCompletionMessageParam[] = [{ role: 'user', content }]
 
