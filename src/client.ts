@@ -41,22 +41,33 @@ export type StreamWithToolsArgs = CompleteArgs &
   ToolCallGuard & { callbacks?: CompleteStreamLoopEventListeners }
 
 /**
- * Decide whether a tool call may run.
+ * Two hooks for deciding whether a tool call may run.
  *
- * - return `true` to allow the call
- * - return a reason string to reject it: the reason becomes the tool result, so
- *   the model sees it and can try another tool or stop
- * - throwing means an unrecoverable error (e.g. a database connection failure):
- *   the run stops and the error is not caught, it propagates to the caller
- *   (so it is never passed to the model)
+ * - `guardArgumentParsing()` runs first, before the arguments are parsed. It gets
+ *   the raw `tool_call` (including `tool_call.function.arguments`, still a JSON
+ *   string), so a call can be screened without paying for parsing.
+ * - `guardToolCall()` runs after the arguments are parsed and validated, and gets
+ *   the parsed value as `input` alongside the same `tool_call` object.
  *
- * Note: `tool_call.function.arguments` is a raw JSON string, `input` is the parsed input object.
+ * Each hook returns `true` to allow the call, or a {@link RejectReason} to reject
+ * it. A rejection becomes the tool result content, so the model sees the reason
+ * and can try another tool or stop. A thrown error is treated the same way: it
+ * is caught and passed to the model as `Error: …` tool content, and the loop
+ * continues — neither hook can abort the run.
+ *
+ * Note: `tool_call.function.arguments` is a raw JSON string, `input` is the
+ * parsed input object (validated if a cast.ts parser was registered).
  */
 export type ToolCallGuard = {
+  guardArgumentParsing: (
+    args: ReceivedCompletionLoopContext & {
+      tool_call: ToolCall
+    },
+  ) => Result<true | RejectReason>
   guardToolCall: (
     args: ReceivedCompletionLoopContext & {
       tool_call: ToolCall
-      /** the parsed input argument of the tool call */
+      /** parsed arguments; `undefined` if the callback function takes no input argument */
       input: unknown
     },
   ) => Result<true | RejectReason>
@@ -843,42 +854,43 @@ export class Client {
   }
 
   /**
-   * @description guard and call the tool, also push the result to `context.newMessages`.
-   * Rejected calls get the rejection reason as their tool result, so the model can
-   * react to it; see {@link ToolCallGuard}.
+   * @description run one tool call and push its result to `context.newMessages`.
+   * Every failure becomes the tool result content (a rejection from either
+   * guard, a parse failure, an unregistered function or a thrown callback), and
+   * the loop continues. See {@link ToolCallGuard} for the order.
    */
   private async callTool(
     args: ReceivedCompletionLoopContext & {
       tool_call: ToolCall
     } & ToolCallGuard,
   ): Promise<ChatCompletionToolMessageParam> {
-    let { guardToolCall, ...rest } = args
-    let input: unknown
+    let { guardArgumentParsing, guardToolCall, ...rest } = args
+    let content: string
     try {
-      input = this.tools.parseArgument(args.tool_call)
+      let guardResult = await guardArgumentParsing(args)
+      if (guardResult !== true) {
+        throw guardResult
+      }
+      let { func, input_string } = this.tools.resolveFunction(args.tool_call)
+      let input = this.tools.parseArgument(func, input_string)
+      guardResult = await guardToolCall({
+        ...rest,
+        input,
+      })
+      if (guardResult !== true) {
+        throw guardResult
+      }
+      content = await func.callback(input)
     } catch (error) {
-      let content = String(error)
+      content = String(error)
       if (!content.includes('Error:')) {
-        content = 'Error: invalid tool call arguments. ' + content
+        content = 'Error: ' + content
       }
-      let result: ChatCompletionToolMessageParam = {
-        role: 'tool',
-        tool_call_id: args.tool_call.id,
-        content,
-      }
-      args.new_messages.push(result)
-      return result
     }
-    let guardResult = await guardToolCall({ ...rest, input })
-    let result: ChatCompletionToolMessageParam
-    if (guardResult === true) {
-      result = await this.tools.callTool(args.tool_call)
-    } else {
-      result = {
-        role: 'tool',
-        tool_call_id: args.tool_call.id,
-        content: 'Error: tool call not allowed. Reason: ' + guardResult,
-      }
+    let result: ChatCompletionToolMessageParam = {
+      role: 'tool',
+      tool_call_id: args.tool_call.id,
+      content,
     }
     args.new_messages.push(result)
     return result
@@ -897,7 +909,8 @@ export class Client {
       }): Promise<CompletionResponse>
     },
   ): Promise<CompleteWithToolsResult> {
-    let { guardToolCall, callbacks, complete } = create_args
+    let { guardArgumentParsing, guardToolCall, callbacks, complete } =
+      create_args
 
     // expand all event listeners, so it is easy to spot out missing invokes
     let { onResponse, onMessage, onToolCallResult } = callbacks ?? {}
@@ -977,6 +990,7 @@ export class Client {
         let toolCallResult = await this.callTool({
           ...context,
           tool_call: toolCall,
+          guardArgumentParsing,
           guardToolCall,
         })
         if (onToolCallResult) {

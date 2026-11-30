@@ -8,10 +8,17 @@ import {
 
 type FunctionTool<T> = ChatCompletionFunctionTool & {
   callback: (args: T) => string | Promise<string>
-  /** with `.parse(raw_input)->sanitized_input`, supplied when the function tool was registered */
+  /**
+   * the cast.ts parser of the arguments,
+   * supplied when the function tool was registered with a `Parser<T>`
+   */
   parser?: Parser<T>
 }
 
+/**
+ * A function tool to register.
+ * Its callback receives the parsed input object as its single argument, or nothing at all for the no-argument variant.
+ */
 export type AddFunctionArgs<T> = {
   name: string
   description: string
@@ -37,7 +44,9 @@ export class ToolRegistry {
 
   addFunction<T>(func: AddFunctionArgs<T>) {
     if (func.callback.length > 1) {
-      throw new Error('Callback function cannot return multiple arguments')
+      throw new Error(
+        'callback function can receive at most one object as argument',
+      )
     }
     if (this.functions.has(func.name)) {
       console.warn(`overriding function: ${func.name}`)
@@ -68,8 +77,14 @@ export class ToolRegistry {
     this.functions.set(func.name, tool)
   }
 
-  /** @description the parsed argument of the tool call */
-  parseArgument(tool: ToolCall): unknown {
+  /**
+   * Handles both the `function` and `custom` tool call types:
+   * - the former reads `function.name` / `function.arguments`
+   * - the latter `custom.name` / `custom.input`
+   *
+   * @throws when the tool call type is unknown, or when no function is registered under that name
+   */
+  resolveFunction(tool: ToolCall) {
     let name: string
     let input_string: string
     if (tool.type === 'function') {
@@ -79,40 +94,30 @@ export class ToolRegistry {
       name = tool.custom.name
       input_string = tool.custom.input
     } else {
-      return
+      let { type } = tool satisfies never
+      throw new Error(`unknown tool call type: ${type}`)
     }
     let func = this.functions.get(name)
-    if (!func || func.callback.length === 0) return {}
-    let input = JSON.parse(input_string)
-    return func.parser ? func.parser.parse(input) : input
-  }
-
-  /** @description will never throw error. Already wrapped in try-catch. */
-  async callTool(tool: ToolCall): Promise<ToolCallResult> {
-    let content: string
-    try {
-      content = await this.runToolCall(tool)
-    } catch (error) {
-      content = String(error)
-      if (!content.includes('error') && !content.includes('Error')) {
-        content = 'Error: ' + content
-      }
-    }
-    return {
-      role: 'tool',
-      tool_call_id: tool.id,
-      content: content,
-    }
-  }
-
-  private async runToolCall(tool: ToolCall): Promise<string> {
-    if (tool.type !== 'function') {
-      throw new Error(`unknown tool type: ${tool.type}`)
-    }
-    let func = this.functions.get(tool.function.name)
     if (!func) {
-      throw new Error(`callback function not registered: ${tool.function.name}`)
+      throw new Error(`tool call function not registered: ${name}`)
     }
-    return await func.callback(tool.function.arguments)
+    return { name, input_string, func }
+  }
+
+  /**
+   * Returns `undefined` for a zero-argument callback, skipping any registered
+   * parser. An empty argument string is treated as `undefined` before parsing.
+   *
+   * @throws when a non-empty string is not valid JSON, or when the parser
+   * rejects the value.
+   */
+  parseArgument(func: FunctionTool<unknown>, input_string: string): unknown {
+    let { callback, parser } = func
+    if (callback.length === 0) return
+    let input = input_string ? JSON.parse(input_string) : input_string
+    if (parser) {
+      input = parser.parse(input)
+    }
+    return input
   }
 }

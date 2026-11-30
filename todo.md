@@ -77,12 +77,17 @@ take reference on opencode codebase for compaction design
 
 cast.ts integration
 
-- [ ] accept cast.ts parser when register function
-- [ ] use the inferred json schema in tool call definition
-- [ ] auto parse before calling the function, and pass validation error if any to LLM as tool call result
-- [ ] parse before `guardToolCall`, so the guard can inspect typed fields instead of the raw JSON string
+- [x] accept cast.ts parser when register function
+  - `parameters:` accepts either a cast.ts parser or a bare json schema
+- [x] use the inferred json schema in tool call definition
+- [x] auto parse before calling the function, and pass validation error if any to LLM as tool call result
+  - parse runs in the wrapped callback; `callTool` catches the error and returns it as the tool result
+- [x] parse before `guardToolCall`, so the guard can inspect typed fields instead of the raw JSON string
   - i.e. order is: parse -> guard -> call
   - today the guard gets `tool_call.function.arguments` as a raw JSON string
+- [x] implement multiple hook for tool call guard
+  - [x] pre parsing, check on function name, raw argument string
+  - [x] post parsing, check on typed argument input object
 
 ---
 
