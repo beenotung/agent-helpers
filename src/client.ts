@@ -9,14 +9,24 @@ import { AddFunctionArgs, ToolCall, ToolCallResult, ToolRegistry } from './tool'
 import { ChatCompletionToolMessageParam } from 'openai/resources'
 import { ChatCompletionMessage } from 'openai/resources'
 import { Stream } from 'openai/streaming'
-import { ChatCompletionUserMessageParam } from 'openai/resources'
+import { ConcurrentRunner, Runner, SequentialRunner } from './runner'
 
-export function createClient(args: {
+export type CreateClientArgs = {
   base_url: string
   api_key: string
   default_model: string
   tools?: ToolRegistry
-}) {
+} & ({ runner: Runner } | { concurrency: number | false })
+
+export function createClient(args: CreateClientArgs) {
+  let runner: Runner
+  if ('runner' in args) {
+    runner = args.runner
+  } else if (!args.concurrency || args.concurrency === 1) {
+    runner = new SequentialRunner()
+  } else {
+    runner = new ConcurrentRunner(args.concurrency)
+  }
   return new Client({
     client: new OpenAI({
       baseURL: args.base_url,
@@ -24,6 +34,7 @@ export function createClient(args: {
     }),
     default_model: args.default_model,
     tools: args.tools,
+    runner,
   })
 }
 
@@ -376,15 +387,18 @@ export class Client {
   client: OpenAI
   default_model: string
   tools: ToolRegistry
+  runner: Runner
 
   constructor(args: {
     client: OpenAI
     default_model: string
     tools?: ToolRegistry
+    runner: Runner
   }) {
     this.client = args.client
     this.default_model = args.default_model
     this.tools = args.tools ?? new ToolRegistry()
+    this.runner = args.runner
   }
 
   addFunction<T>(args: AddFunctionArgs<T>) {
@@ -985,22 +999,30 @@ export class Client {
         break
       }
 
+      let results = []
       for (let index = 0; index < new_message.tool_calls.length; index++) {
-        let toolCall = Object.assign(new_message.tool_calls[index], { index })
-        let toolCallResult = await this.callTool({
-          ...context,
-          tool_call: toolCall,
-          guardArgumentParsing,
-          guardToolCall,
+        let toolCall = Object.assign(new_message.tool_calls[index], {
+          index,
         })
-        if (onToolCallResult) {
-          await onToolCallResult({
-            ...context,
-            tool_call: toolCall,
-            tool_call_result: toolCallResult,
-          })
-        }
+        results.push(
+          this.runner.run(async () => {
+            let toolCallResult = await this.callTool({
+              ...context,
+              tool_call: toolCall,
+              guardArgumentParsing,
+              guardToolCall,
+            })
+            if (onToolCallResult) {
+              await onToolCallResult({
+                ...context,
+                tool_call: toolCall,
+                tool_call_result: toolCallResult,
+              })
+            }
+          }),
+        )
       }
+      await Promise.all(results)
     }
 
     let last_response = new_responses[new_responses.length - 1]

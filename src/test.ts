@@ -23,6 +23,7 @@ let client = createClient({
   base_url: env.PROVIDER_URL,
   api_key: env.API_KEY,
   default_model: env.MODEL_NAME,
+  concurrency: 2,
 })
 
 client.addFunction({

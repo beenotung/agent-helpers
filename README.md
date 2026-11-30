@@ -29,6 +29,7 @@ let client = createClient({
   base_url: 'https://ollama.com/v1',
   api_key: process.env.API_KEY!,
   default_model: 'deepseek-v4.1-flash',
+  concurrency: false,
 })
 
 client.addFunction({
@@ -43,6 +44,16 @@ let result = await client.completeWithTools({
   guardToolCall: alwaysAllow,
 })
 ```
+
+## Tool Call Concurrency
+
+`createClient` requires an explicit choice: one response can ask for several tool calls, and running them at once changes what your callbacks must tolerate.
+
+- `concurrency: false` or `concurrency: 1` runs them one at a time (`SequentialRunner`).
+- `concurrency: n` runs up to `n` at once (`ConcurrentRunner`).
+- `runner: …` supplies any `Runner` implementation instead, which takes precedence over `concurrency`.
+
+The bound belongs to the client, so it holds across turns rather than being reset for each response.
 
 ## Tool Parameters
 
@@ -123,12 +134,14 @@ In every shape the callback takes at most one argument — the parsed object, or
 ## Typescript Signature
 
 ```typescript
-export function createClient(args: {
+export type CreateClientArgs = {
   base_url: string
   api_key: string
   default_model: string
   tools?: ToolRegistry
-}): Client
+} & ({ runner: Runner } | { concurrency: number | false })
+
+export function createClient(args: CreateClientArgs): Client
 
 export type CompleteArgs = Omit<
   ChatCompletionCreateParamsBase,
