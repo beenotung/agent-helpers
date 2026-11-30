@@ -115,6 +115,7 @@ async function testComplete() {
 
   let result = await client.completeWithTools({
     messages,
+    guardArgumentParsing: alwaysAllow,
     guardToolCall: alwaysAllow,
     callbacks: {
       onResponse({ response: newResponse }) {
@@ -163,191 +164,6 @@ async function testComplete() {
 
 const noop = () => {}
 
-async function streamAndCollect(args: {
-  client: Client
-  messages: ChatCompletionMessageParam[]
-}) {
-  let { client, messages } = args
-  let stream = await client.stream({ messages })
-
-  let id: string | undefined = undefined
-  let tool_calls: (ToolCall & { type: 'function' })[] = []
-  let last_tool_call_mode: 'idle' | 'name' | 'arguments' = 'idle'
-  let reasoning_content = ''
-  let response_content = ''
-  let cost: number | string | undefined = undefined
-  let normalizedUsage: StreamChunk['normalizedUsage'] = undefined
-  console.log('[start of stream]')
-  let i = 0
-  let last_mode = ''
-  let finish_reason
-  let flush = noop
-  for await (const chunk of stream) {
-    i++
-    // console.log(`[chunk ${i}]`)
-    // console.log(JSON.stringify(chunk, null, 2))
-    // console.log('--------------------------------')
-
-    if (chunk.id) {
-      id = chunk.id
-    }
-
-    let choice = chunk.choices[0]
-    // console.log('choice:', choice)
-    if (!choice) {
-      flush()
-      // console.log('[no choice]')
-      // console.log(JSON.stringify(chunk, null, 2))
-      // console.log('[/no choice]')
-      if (chunk.cost !== undefined) {
-        cost = chunk.cost
-      }
-      if (chunk.normalizedUsage) {
-        normalizedUsage = chunk.normalizedUsage
-      }
-      continue
-    }
-    finish_reason = choice.finish_reason
-
-    if (last_mode !== 'reasoning' && choice.delta.reasoning_content) {
-      flush()
-      console.log('[reasoning]')
-      flush = () => {
-        console.log('\n[/reasoning]')
-        flush = noop
-      }
-      last_mode = 'reasoning'
-    }
-    if (choice.delta.reasoning_content) {
-      process.stdout.write(choice.delta.reasoning_content)
-      reasoning_content += choice.delta.reasoning_content
-    }
-
-    if (last_mode !== 'content' && choice.delta.content) {
-      flush()
-      console.log('[content]')
-      flush = () => {
-        console.log('\n[/content]')
-        flush = noop
-      }
-      last_mode = 'content'
-    }
-    if (choice.delta.content) {
-      process.stdout.write(choice.delta.content)
-      response_content += choice.delta.content
-    }
-
-    if (last_mode !== 'refusal' && choice.delta.refusal) {
-      flush()
-      console.log('[refusal]')
-      flush = () => {
-        console.log('\n[/refusal]')
-        flush = noop
-      }
-      last_mode = 'refusal'
-    }
-    if (choice.delta.refusal) {
-      process.stdout.write(choice.delta.refusal)
-    }
-
-    if (last_mode !== 'tool_calls' && choice.delta.tool_calls) {
-      flush()
-      console.log('[tool_calls]')
-      flush = () => {
-        console.log('[/tool_calls]')
-        flush = noop
-      }
-      last_mode = 'tool_calls'
-    }
-    if (choice.delta.tool_calls) {
-      for (let tool_call of choice.delta.tool_calls) {
-        if (tool_call.function) {
-          tool_calls[tool_call.index] ||= {
-            index: tool_call.index,
-            id: '',
-            type: 'function',
-            function: {
-              name: '',
-              arguments: '',
-            },
-          }
-          if (tool_call.id) {
-            tool_calls[tool_call.index].id = tool_call.id
-          }
-          if (tool_call.type) {
-            tool_calls[tool_call.index].type = tool_call.type
-          }
-          if (tool_call.function.name) {
-            tool_calls[tool_call.index].function.name += tool_call.function.name
-          }
-          if (tool_call.function.arguments) {
-            tool_calls[tool_call.index].function.arguments +=
-              tool_call.function.arguments
-          }
-
-          if (last_tool_call_mode !== 'name' && tool_call.function.name) {
-            if (tool_call.index > 0) {
-              console.log()
-            }
-            if (last_tool_call_mode === 'arguments') {
-              console.log('[/arguments]')
-            }
-            console.log('[name]')
-            last_tool_call_mode = 'name'
-          }
-          if (tool_call.function.name) {
-            process.stdout.write(tool_call.function.name)
-          }
-
-          if (
-            last_tool_call_mode !== 'arguments' &&
-            tool_call.function.arguments
-          ) {
-            console.log()
-            if (last_tool_call_mode === 'name') {
-              console.log('[/name]')
-            }
-            console.log('[arguments]')
-            last_tool_call_mode = 'arguments'
-          }
-          if (tool_call.function.arguments) {
-            process.stdout.write(tool_call.function.arguments)
-          }
-
-          if (!tool_call.function.name && !tool_call.function.arguments) {
-            process.stdout.write('[both empty]')
-          }
-        } else {
-          process.stdout.write('[no function]')
-        }
-      }
-    }
-    if (last_tool_call_mode !== 'idle' && !choice.delta.tool_calls) {
-      if (last_tool_call_mode === 'name') {
-        console.log()
-        console.log('[/name]')
-      }
-      if (last_tool_call_mode === 'arguments') {
-        console.log()
-        console.log('[/arguments]')
-      }
-      last_tool_call_mode = 'idle'
-    }
-  }
-  flush()
-  console.log('[end of stream]')
-
-  return {
-    id,
-    tool_calls,
-    reasoning_content,
-    response_content,
-    cost,
-    normalizedUsage,
-    finish_reason,
-  }
-}
-
 async function testStream() {
   let content = 'hi'
   content = 'What is the syntax of tool calls?'
@@ -364,6 +180,7 @@ async function testStream() {
   let result = await client.streamWithTools({
     // max_completion_tokens: 20,
     messages,
+    guardArgumentParsing: alwaysAllow,
     guardToolCall: alwaysAllow,
     callbacks: {
       onStreamStart({ new_responses }) {
@@ -452,44 +269,6 @@ async function testStream() {
       },
     },
   })
-  return
-
-  for (;;) {
-    let response = await streamAndCollect({ client, messages })
-
-    console.log('tool_calls:', response.tool_calls)
-    if (response.tool_calls.length > 0) {
-      messages.push({
-        role: 'assistant',
-        tool_calls: response.tool_calls
-          .map(tool_call => {
-            if (tool_call.type !== 'function') {
-              return null
-            }
-            return {
-              id: tool_call.id,
-              type: 'function' as const,
-              function: {
-                name: tool_call.function.name,
-                arguments: tool_call.function.arguments,
-              },
-            }
-          })
-          .filter(tool_call => tool_call !== null),
-      })
-      for (let tool_call of response.tool_calls) {
-        let message = await client.tools.callTool(tool_call)
-        // pass the tool call result to LLM
-        messages.push(message)
-        console.log('result:', message)
-      }
-      response = await streamAndCollect({ client, messages })
-      continue
-    }
-
-    console.log('response:', response)
-    break
-  }
 }
 
 function cleanup() {
