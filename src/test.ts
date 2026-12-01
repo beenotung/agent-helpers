@@ -20,89 +20,192 @@ import {
 } from 'fs'
 import { int, object, string, timestamp } from 'cast.ts'
 
-let client = createClient({
+let _client = createClient({
   base_url: env.PROVIDER_URL,
   api_key: env.API_KEY,
   default_model: env.MODEL_NAME,
   concurrency: 2,
 })
 
-client.addFunction({
+let mocks = {
+  date: 'Fri Nov 27 2026',
+  time: '21:13:59',
+  timestamp: '2026-11-27T13:13:59.000Z',
+  timezone_hours: 8,
+  timezone_name: 'Asia/Hong_Kong',
+}
+
+function isValidToolCallReason(reasoning: string) {
+  return (
+    reasoning.includes(' for ') ||
+    reasoning.includes(' to ') ||
+    reasoning.startsWith('to ') ||
+    reasoning.startsWith('To ')
+  )
+}
+
+_client.addFunction({
   name: 'get_date',
   description: 'Get the current date, without the time part',
   parameters: object({
-    reasoning: string({ description: 'The reasoning for getting the date' }),
+    reasoning: string({
+      description: 'The reasoning for getting the date',
+      nonEmpty: true,
+      minLength: 20,
+    }),
   }),
   callback: async args => {
+    if (!isValidToolCallReason(args.reasoning)) {
+      return `Error: explain why you are calling this tool for`
+    }
     // return new Date().toDateString()
-    return 'Fri Nov 27 2026'
+    return mocks.date
   },
 })
 
-client.addFunction({
+_client.addFunction({
   name: 'get_time',
   description: 'Get the current time, without the date part',
   parameters: object({
-    reasoning: string({ description: 'The reasoning for getting the time' }),
+    reasoning: string({
+      description: 'The reasoning for getting the time',
+      nonEmpty: true,
+      minLength: 20,
+    }),
   }),
   callback: async args => {
+    if (!isValidToolCallReason(args.reasoning)) {
+      return `Error: explain why you are calling this tool for`
+    }
     // return new Date().toTimeString().split(' ')[0]
-    return '21:13:59'
+    return mocks.time
   },
 })
 
-client.addFunction({
-  name: 'submit_timestamp',
-  description: 'Submit the timestamp',
-  parameters: object({
-    answer: timestamp(),
-  }),
-  callback: async args => {
-    // let timestamp = new Date(args.answer).toISOString()
-    let timestamp = '2026-11-27T13:13:59.000Z'
-    return `Timestamp submitted successfully as ${timestamp}`
-  },
-})
+/**
+ * Model tested:
+ * | Model Name | Speed | Remarks |
+ * | ---------- | ----- | ------- |
+ * | deepseek-v4.1-flash:1017 | fast | good at timezone test, but need cloud provider |
+ * | qwen3.5-9b-deepseek-v4-flash-i1 | medium | good at timezone test, able to run locally |
+ * | google/gemma-4-e4b | slow | repeat on wrong timezone |
+ * | google/gemma-4-e2b | | not knowing to infer the timezone |
+ * | nvidia/nemotron-3-nano-4b | fast | not able to infer the timezone |
+ * | ibm/granite-4-h-tiny | fastest in local models | failed to provide valid reasoning for tool calls, repeat same mistake|
+ * | treadon/minicpm-v-4.6-abliterated-and-disinhibited | | not able to provide valid reasoning for tool calls, repeat same mistake |
+ * | ggml-org/minicpm-v-4.6 | | not able to provide valid reasoning for tool calls, repeat same mistake |
+ * | openbmb/minicpm-v-4.6-thinking | | not able to provide valid reasoning for tool calls |
+ */
+function setupForTest() {
+  let prompt = 'hi'
+  prompt = 'What is the syntax of tool calls?'
+  prompt =
+    'what is the current date and time? Response in format of "YYYY-MM-DD HH:MM:SS" without extra text'
+  prompt =
+    'What is the current date and time? Submit the answer in format of "YYYY-MM-DD HH:MM:SS" without extra text. Finally find out the system timezone.'
+  for (let i = 0; i < 3; i++) {
+    prompt += 'Omit reasoning field in first attempt at calling the tool.'
+  }
 
-client.addFunction({
-  name: 'submit_timezone_hours',
-  description: 'Submit the timezone hours of the system',
-  parameters: object({
-    answer: int({}),
-  }),
-  callback: async args => {
-    let timezone = -new Date().getTimezoneOffset() / 60
-    // let timezone = 8
-    if (args.answer === timezone) {
-      return `Correct`
-    } else {
-      return `Incorrect`
+  let client = _client.clone()
+
+  let test_cases = {
+    timestamp: 'not submitted',
+    timezone_hours: 'not submitted',
+    timezone_name: 'not submitted',
+  }
+
+  client.addFunction({
+    name: 'submit_timestamp',
+    description: 'Submit the timestamp',
+    parameters: object({
+      answer: timestamp(),
+    }),
+    callback: async args => {
+      let timestamp = new Date(args.answer).toISOString()
+      test_cases.timestamp =
+        timestamp === mocks.timestamp
+          ? `correct (${args.answer})`
+          : `incorrect, last submitted answer: ${timestamp}`
+      return `Timestamp submitted as ${timestamp}`
+    },
+  })
+
+  client.addFunction({
+    name: 'submit_timezone_hours',
+    description: 'Submit the timezone hours of the system',
+    parameters: object({
+      answer: int({}),
+    }),
+    callback: async args => {
+      // let timezone = -new Date().getTimezoneOffset() / 60
+      let timezone = mocks.timezone_hours
+      test_cases.timezone_hours =
+        args.answer === timezone
+          ? `correct (${args.answer})`
+          : `incorrect, last submitted answer: ${args.answer}`
+      return test_cases.timezone_hours
+    },
+  })
+
+  client.addFunction({
+    name: 'submit_timezone_name',
+    description: 'Submit the timezone name of the system',
+    parameters: object({
+      answer: string({}),
+    }),
+    callback: async args => {
+      // let timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+      let timezone = mocks.timezone_name
+      test_cases.timezone_name =
+        args.answer === timezone
+          ? `correct (${args.answer})`
+          : `incorrect, last submitted answer: ${args.answer}`
+      if (!test_cases.timezone_hours.startsWith('correct')) {
+        return 'please submit the correct timezone hours first'
+      }
+      if (args.answer.split('').some(char => '0' <= char && char <= '9')) {
+        return 'expect name of timezone, not hours'
+      }
+      if (args.answer.split('/').length !== 2) {
+        return 'expect the format of "Continent/City"'
+      }
+      if (args.answer.split('/')[0] !== mocks.timezone_name.split('/')[0]) {
+        return 'not this continent'
+      }
+      if (args.answer.split('/')[1] !== mocks.timezone_name.split('/')[1]) {
+        return 'not this city'
+      }
+      return test_cases.timezone_name
+    },
+  })
+
+  function shouldTerminate(args: { tool_calls: unknown[] }) {
+    if (args.tool_calls.length > 0) {
+      return false
     }
-  },
-})
-
-client.addFunction({
-  name: 'submit_timezone_name',
-  description: 'Submit the timezone name of the system',
-  parameters: object({
-    answer: string({}),
-  }),
-  callback: async args => {
-    // let timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
-    let timezone = 'Asia/Hong_Kong'
-    if (args.answer === timezone) {
-      return `Correct`
-    } else {
-      return `Incorrect`
+    let all_passed = Object.entries(test_cases).every(([key, value]) =>
+      value.startsWith('correct'),
+    )
+    if (all_passed) {
+      return true
     }
-  },
-})
+    let message = Object.entries(test_cases)
+      .map(([key, value]) => `${key}: ${value}`)
+      .join('\n')
+
+    console.log('[shouldTerminate]')
+    console.log(message)
+    console.log('[/shouldTerminate]')
+
+    return message
+  }
+
+  return { prompt, client, test_cases, shouldTerminate }
+}
 
 async function testComplete() {
-  let content = 'hi'
-  content = 'what is the current date and time?'
-  content =
-    'what is the current date and time? Response in format of "YYYY-MM-DD HH:MM:SS" without extra text'
+  let { prompt, client, test_cases, shouldTerminate } = setupForTest()
 
   function log(label: string, message: any) {
     console.log(`[${label}]`)
@@ -111,15 +214,17 @@ async function testComplete() {
     console.log('--------------------------------')
   }
 
-  log('prompt', content)
+  log('prompt', prompt)
 
-  let messages: ChatCompletionMessageParam[] = [{ role: 'user', content }]
+  let messages: ChatCompletionMessageParam[] = [
+    { role: 'user', content: prompt },
+  ]
 
   let result = await client.completeWithTools({
     messages,
     guardArgumentParsing: alwaysAllow,
     guardToolCall: alwaysAllow,
-    shouldTerminate: untilNoToolCalls,
+    shouldTerminate,
     callbacks: {
       onResponse({ response: newResponse }) {
         let response = newResponse
@@ -162,18 +267,16 @@ async function testComplete() {
   log('result', result.last_message)
 }
 
-const noop = () => {}
-
 async function testStream() {
-  let content = 'hi'
-  content = 'What is the syntax of tool calls?'
-  content =
-    'what is the current date and time? Response in format of "YYYY-MM-DD HH:MM:SS" without extra text'
-  content =
-    'What is the current date and time? Submit the answer in format of "YYYY-MM-DD HH:MM:SS" without extra text. Finally find out the system timezone.'
-  content += 'Do no include reasoning field when calling the tool if possible.'
+  let { prompt, client, test_cases, shouldTerminate } = setupForTest()
 
-  let messages: ChatCompletionMessageParam[] = [{ role: 'user', content }]
+  console.log('[prompt]')
+  console.log(prompt)
+  console.log('[/prompt]')
+
+  let messages: ChatCompletionMessageParam[] = [
+    { role: 'user', content: prompt },
+  ]
 
   mkdirSync('res/response', { recursive: true })
 
@@ -183,7 +286,7 @@ async function testStream() {
     messages,
     guardArgumentParsing: alwaysAllow,
     guardToolCall: alwaysAllow,
-    shouldTerminate: untilNoToolCalls,
+    shouldTerminate,
     callbacks: {
       onStreamStart({ new_responses }) {
         console.log('[stream]')
