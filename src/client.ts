@@ -1001,22 +1001,22 @@ export class Client {
 
       let results = []
       for (let index = 0; index < new_message.tool_calls.length; index++) {
-        let toolCall = Object.assign(new_message.tool_calls[index], {
+        let tool_call = Object.assign(new_message.tool_calls[index], {
           index,
         })
         results.push(
           this.runner.run(async () => {
-            let toolCallResult = await this.callTool({
+            let tool_call_result = await this.callTool({
               ...context,
-              tool_call: toolCall,
+              tool_call,
               guardArgumentParsing,
               guardToolCall,
             })
             if (onToolCallResult) {
               await onToolCallResult({
                 ...context,
-                tool_call: toolCall,
-                tool_call_result: toolCallResult,
+                tool_call,
+                tool_call_result,
               })
             }
           }),
