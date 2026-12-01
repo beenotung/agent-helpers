@@ -153,9 +153,9 @@ async function testComplete() {
       },
       onToolCallResult({
         tool_call: toolCall,
-        tool_call_result: toolCallResult,
+        tool_message: toolCallResult,
       }) {
-        log('tool_call_result', toolCallResult)
+        log('tool_message', toolCallResult)
       },
     },
   })
@@ -266,8 +266,8 @@ async function testStream() {
         console.log('\n[/tool_calls]')
         console.log('tool_call:', tool_call)
       },
-      onToolCallResult({ tool_call_result }) {
-        console.log('tool_call_result:', tool_call_result)
+      onToolCallResult({ tool_message }) {
+        console.log('tool_message:', tool_message)
       },
 
       onPartStart({ part }) {

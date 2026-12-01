@@ -96,7 +96,7 @@ export type CompletionLoopEventListeners = {
   onToolCallResult?: (
     args: ReceivedCompletionLoopContext & {
       tool_call: ToolCall
-      tool_call_result: ChatCompletionToolMessageParam
+      tool_message: ChatCompletionToolMessageParam
     },
   ) => EventListenerResult
 }
@@ -1006,7 +1006,7 @@ export class Client {
         })
         results.push(
           this.runner.run(async () => {
-            let tool_call_result = await this.callTool({
+            let tool_message = await this.callTool({
               ...context,
               tool_call,
               guardArgumentParsing,
@@ -1016,7 +1016,7 @@ export class Client {
               await onToolCallResult({
                 ...context,
                 tool_call,
-                tool_call_result,
+                tool_message,
               })
             }
           }),
