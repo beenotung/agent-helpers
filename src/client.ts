@@ -4,10 +4,10 @@ import {
   ChatCompletionChunk,
   ChatCompletionCreateParamsBase,
   ChatCompletionMessageParam,
+  ChatCompletionToolMessageParam,
+  ChatCompletionMessage,
 } from 'openai/resources/chat/completions'
 import { AddFunctionArgs, ToolCall, ToolCallResult, ToolRegistry } from './tool'
-import { ChatCompletionToolMessageParam } from 'openai/resources'
-import { ChatCompletionMessage } from 'openai/resources'
 import { Stream } from 'openai/streaming'
 import { ConcurrentRunner, Runner, SequentialRunner } from './runner'
 
