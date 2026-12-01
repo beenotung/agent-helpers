@@ -7,6 +7,7 @@ import {
   createClient,
   getReasoning,
   StreamChunk,
+  untilNoToolCalls,
 } from './client'
 import { ToolCall } from './tool'
 import { env } from './env'
@@ -118,6 +119,7 @@ async function testComplete() {
     messages,
     guardArgumentParsing: alwaysAllow,
     guardToolCall: alwaysAllow,
+    shouldTerminate: untilNoToolCalls,
     callbacks: {
       onResponse({ response: newResponse }) {
         let response = newResponse
@@ -181,6 +183,7 @@ async function testStream() {
     messages,
     guardArgumentParsing: alwaysAllow,
     guardToolCall: alwaysAllow,
+    shouldTerminate: untilNoToolCalls,
     callbacks: {
       onStreamStart({ new_responses }) {
         console.log('[stream]')

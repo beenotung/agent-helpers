@@ -6,6 +6,7 @@ import {
   ChatCompletionMessageParam,
   ChatCompletionToolMessageParam,
   ChatCompletionMessage,
+  ChatCompletionUserMessageParam,
 } from 'openai/resources/chat/completions'
 import { AddFunctionArgs, ToolCall, ToolCallResult, ToolRegistry } from './tool'
 import { Stream } from 'openai/streaming'
@@ -44,7 +45,8 @@ export type CompleteArgs = Omit<
 > & { model?: string }
 
 export type CompleteWithToolsArgs = CompleteArgs &
-  ToolCallGuard & {
+  ToolCallGuard &
+  LoopCondition & {
     /**
      * Supply custom tool registry to override the tools from the client.
      * Otherwise, all tools added to the client will be available.
@@ -91,6 +93,20 @@ export type ToolCallGuard = {
 }
 
 export type RejectReason = string
+
+export type LoopCondition = {
+  /**
+   * Custom callback to determine whether to terminate or continue the loop:
+   * - return true to terminate the loop
+   * - return false to continue the loop without additional messages, e.g. when already having tool call result
+   * - return a string to continue the loop with the string as additional message to llm, e.g. when an expected tool call has not been invoked yet
+   */
+  shouldTerminate: (
+    args: ReceivedCompletionLoopContext & {
+      tool_calls: ToolCallRecord[]
+    },
+  ) => Result<boolean | ContinueReason>
+}
 
 export type ToolCallRecord = {
   /** response from llm to invoke the tool call */
@@ -350,6 +366,7 @@ export type ChatMessage =
   | CompletionMessage
   /** send to the model */
   | ToolCallResult
+  | ChatCompletionUserMessageParam
 
 export function alwaysAllow(): true {
   return true
@@ -361,6 +378,10 @@ export function alwaysReject(): string {
 
 export function noop(): void {
   // no operation, as a placeholder for callback function
+}
+
+export function untilNoToolCalls(args: { tool_calls: unknown[] }) {
+  return args.tool_calls.length ? false : true
 }
 
 /**
@@ -396,6 +417,7 @@ export type CompleteWithToolsResult = {
   responses: CompletionResponse[]
   messages: ChatMessage[]
   last_response: CompletionResponse
+  /** last response message from llm, not including tool call result or additional user message */
   last_message: CompletionMessage
   finish_reason: ChatCompletion['choices'][number]['finish_reason']
   logprobs: ChatCompletionChunk.Choice.Logprobs | null
@@ -968,8 +990,13 @@ export class Client {
       }): Promise<CompletionResponse>
     },
   ): Promise<CompleteWithToolsResult> {
-    let { guardArgumentParsing, guardToolCall, callbacks, complete } =
-      create_args
+    let {
+      guardArgumentParsing,
+      guardToolCall,
+      shouldTerminate,
+      callbacks,
+      complete,
+    } = create_args
     let tool_registry = create_args.tool_registry ?? this.tools
 
     // expand all event listeners, so it is easy to spot out missing invokes
@@ -1041,11 +1068,7 @@ export class Client {
         }
       }
 
-      if (!new_message.tool_calls?.length) {
-        break
-      }
-
-      let tool_calls = new_message.tool_calls
+      let tool_calls = new_message.tool_calls || []
       let tool_call_record_promises: Array<Promise<ToolCallRecord>> = []
       for (let index = 0; index < tool_calls.length; index++) {
         let tool_call = Object.assign(tool_calls[index], {
@@ -1071,7 +1094,21 @@ export class Client {
           }),
         )
       }
-      await Promise.all(tool_call_record_promises)
+      let tool_call_records = await Promise.all(tool_call_record_promises)
+
+      let terminateResult = await shouldTerminate({
+        ...context,
+        tool_calls: tool_call_records,
+      })
+      if (terminateResult === true) {
+        break
+      }
+      if (terminateResult) {
+        new_messages.push({
+          role: 'user',
+          content: terminateResult,
+        })
+      }
     }
 
     let last_response = new_responses[new_responses.length - 1]
