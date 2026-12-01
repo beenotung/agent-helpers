@@ -37,7 +37,14 @@ async function test(name: string, runner: Runner, expectedPeak: number) {
   console.log(`${name} took ${end - start}ms, peak ${maxRunning}`)
 }
 
+async function test_result() {
+  let runner = new SequentialRunner()
+  let result = await runner.run(() => 'test result')
+  assert.equal(result, 'test result')
+}
+
 async function main() {
+  await test_result()
   await test('SequentialRunner', new SequentialRunner(), 1)
   await test('ConcurrentRunner', new ConcurrentRunner(5), 5)
   console.log('=== all tests passed ===')

@@ -1,18 +1,17 @@
 export interface Runner {
-  run(fn: () => void | Promise<void>): Promise<void>
+  run<T>(fn: () => T | Promise<T>): Promise<T>
 }
 
-type Func = () => void | Promise<void>
+type Func<T> = () => T | Promise<T>
 
 export class SequentialRunner implements Runner {
   private lock = Promise.resolve()
 
-  run(fn: Func): Promise<void> {
-    return new Promise((resolve, reject) => {
+  run<T>(fn: Func<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
       this.lock = this.lock.then(async () => {
         try {
-          await fn()
-          resolve()
+          resolve(await fn())
         } catch (error) {
           reject(error)
         }
@@ -24,8 +23,8 @@ export class SequentialRunner implements Runner {
 export class ConcurrentRunner implements Runner {
   private _running = 0
   private queue: Array<{
-    fn: Func
-    resolve: () => void
+    fn: Func<unknown>
+    resolve: (value: any) => void
     reject: (error: unknown) => void
   }> = []
 
@@ -39,8 +38,8 @@ export class ConcurrentRunner implements Runner {
     return this._running
   }
 
-  run(fn: () => void | Promise<void>): Promise<void> {
-    return new Promise((resolve, reject) => {
+  run<T>(fn: Func<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
       this.queue.push({ fn, resolve, reject })
       this.tick()
     })
@@ -51,8 +50,7 @@ export class ConcurrentRunner implements Runner {
       let { fn, reject, resolve } = this.queue.shift()!
       this._running++
       try {
-        await fn()
-        resolve()
+        resolve(await fn())
       } catch (error) {
         reject(error)
       }
