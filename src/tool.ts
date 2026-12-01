@@ -42,13 +42,23 @@ export class ToolRegistry {
   tools: ChatCompletionTool[] = []
   functions: Map<string, FunctionTool<any>> = new Map()
 
-  addFunction<T>(func: AddFunctionArgs<T>) {
+  clone() {
+    let registry = new ToolRegistry()
+    registry.tools = this.tools.slice()
+    registry.functions = new Map(this.functions)
+    return registry
+  }
+
+  addFunction<T>(
+    func: AddFunctionArgs<T>,
+    options?: { omit_overwriting_warning?: boolean },
+  ) {
     if (func.callback.length > 1) {
       throw new Error(
         'callback function can receive at most one object as argument',
       )
     }
-    if (this.functions.has(func.name)) {
+    if (this.functions.has(func.name) && !options?.omit_overwriting_warning) {
       console.warn(`overriding function: ${func.name}`)
     }
     let parser: Parser<T> | undefined =

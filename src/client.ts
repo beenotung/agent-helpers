@@ -45,11 +45,17 @@ export type CompleteArgs = Omit<
 
 export type CompleteWithToolsArgs = CompleteArgs &
   ToolCallGuard & {
+    /**
+     * Supply custom tool registry to override the tools from the client.
+     * Otherwise, all tools added to the client will be available.
+     * */
+    tool_registry?: ToolRegistry
     callbacks?: CompletionLoopEventListeners
   }
 
-export type StreamWithToolsArgs = CompleteArgs &
-  ToolCallGuard & { callbacks?: CompleteStreamLoopEventListeners }
+export type StreamWithToolsArgs = Omit<CompleteWithToolsArgs, 'callbacks'> & {
+  callbacks?: CompleteStreamLoopEventListeners
+}
 
 /**
  * Two hooks for deciding whether a tool call may run.
@@ -86,6 +92,21 @@ export type ToolCallGuard = {
 
 export type RejectReason = string
 
+export type ToolCallRecord = {
+  /** response from llm to invoke the tool call */
+  tool_call: ToolCall
+  /** message to llm for the tool call result */
+  tool_message: ToolCallResult
+  /** name of the invoked function */
+  name: string | undefined
+  /** parsed arguments; `undefined` if the callback function takes no input argument */
+  input: unknown
+  /** string output of the tool call */
+  output: string
+}
+
+export type ContinueReason = string
+
 export type Result<T> = T | Promise<T>
 
 export type CompletionLoopEventListeners = {
@@ -94,10 +115,7 @@ export type CompletionLoopEventListeners = {
   ) => EventListenerResult
   onMessage?: (args: ReceivedCompletionLoopContext) => EventListenerResult
   onToolCallResult?: (
-    args: ReceivedCompletionLoopContext & {
-      tool_call: ToolCall
-      tool_message: ChatCompletionToolMessageParam
-    },
+    args: ReceivedCompletionLoopContext & ToolCallRecord,
   ) => EventListenerResult
 }
 
@@ -376,7 +394,7 @@ export function getReasoningField(message: {
 
 export type CompleteWithToolsResult = {
   responses: CompletionResponse[]
-  messages: CompletionMessage[]
+  messages: ChatMessage[]
   last_response: CompletionResponse
   last_message: CompletionMessage
   finish_reason: ChatCompletion['choices'][number]['finish_reason']
@@ -401,6 +419,16 @@ export class Client {
     this.runner = args.runner
   }
 
+  clone(): Client {
+    let client = new Client({
+      client: this.client,
+      default_model: this.default_model,
+      tools: this.tools.clone(),
+      runner: this.runner.clone(),
+    })
+    return client
+  }
+
   addFunction<T>(args: AddFunctionArgs<T>) {
     this.tools.addFunction(args)
   }
@@ -411,7 +439,7 @@ export class Client {
     return {
       ...args,
       model: args.model || this.default_model,
-      tools: args.tools || this.tools.tools,
+      tools: args.tools ?? this.tools.tools,
       tool_choice: args.tool_choice || 'auto',
       parallel_tool_calls: args.parallel_tool_calls ?? true,
     } satisfies ChatCompletionCreateParamsBase
@@ -875,20 +903,32 @@ export class Client {
    */
   private async callTool(
     args: ReceivedCompletionLoopContext & {
+      tool_registry: ToolRegistry
       tool_call: ToolCall
     } & ToolCallGuard,
-  ): Promise<ChatCompletionToolMessageParam> {
-    let { guardArgumentParsing, guardToolCall, ...rest } = args
+  ): Promise<ToolCallRecord> {
+    let {
+      tool_registry,
+      guardArgumentParsing,
+      guardToolCall,
+      tool_call,
+      ...rest
+    } = args
+    let name: string | undefined
+    let input: unknown
     let output: string
     try {
       let guardResult = await guardArgumentParsing(args)
       if (guardResult !== true) {
         throw guardResult
       }
-      let { func, input_string } = this.tools.resolveFunction(args.tool_call)
-      let input = this.tools.parseArgument(func, input_string)
+      let resolved = tool_registry.resolveFunction(tool_call)
+      let { func, input_string } = resolved
+      name = resolved.name
+      input = tool_registry.parseArgument(func, input_string)
       guardResult = await guardToolCall({
         ...rest,
+        tool_call,
         input,
       })
       if (guardResult !== true) {
@@ -901,13 +941,18 @@ export class Client {
         output = 'Error: ' + output
       }
     }
-    let result: ChatCompletionToolMessageParam = {
+    let tool_message: ChatCompletionToolMessageParam = {
       role: 'tool',
       tool_call_id: args.tool_call.id,
       content: output,
     }
-    args.new_messages.push(result)
-    return result
+    return {
+      tool_call,
+      tool_message,
+      name,
+      input,
+      output,
+    }
   }
 
   /**
@@ -925,12 +970,13 @@ export class Client {
   ): Promise<CompleteWithToolsResult> {
     let { guardArgumentParsing, guardToolCall, callbacks, complete } =
       create_args
+    let tool_registry = create_args.tool_registry ?? this.tools
 
     // expand all event listeners, so it is easy to spot out missing invokes
     let { onResponse, onMessage, onToolCallResult } = callbacks ?? {}
 
     let new_responses: CompletionResponse[] = []
-    let new_messages: CompletionMessage[] = []
+    let new_messages: Array<ChatMessage> = []
 
     let create_context: CreateCompletionLoopContext = {
       create_args,
@@ -999,30 +1045,33 @@ export class Client {
         break
       }
 
-      let results = []
-      for (let index = 0; index < new_message.tool_calls.length; index++) {
-        let tool_call = Object.assign(new_message.tool_calls[index], {
+      let tool_calls = new_message.tool_calls
+      let tool_call_record_promises: Array<Promise<ToolCallRecord>> = []
+      for (let index = 0; index < tool_calls.length; index++) {
+        let tool_call = Object.assign(tool_calls[index], {
           index,
         })
-        results.push(
+        tool_call_record_promises.push(
           this.runner.run(async () => {
-            let tool_message = await this.callTool({
+            let tool_call_record = await this.callTool({
               ...context,
+              tool_registry,
               tool_call,
               guardArgumentParsing,
               guardToolCall,
             })
+            new_messages.push(tool_call_record.tool_message)
             if (onToolCallResult) {
               await onToolCallResult({
                 ...context,
-                tool_call,
-                tool_message,
+                ...tool_call_record,
               })
             }
+            return tool_call_record
           }),
         )
       }
-      await Promise.all(results)
+      await Promise.all(tool_call_record_promises)
     }
 
     let last_response = new_responses[new_responses.length - 1]

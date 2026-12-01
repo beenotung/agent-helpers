@@ -151,11 +151,8 @@ async function testComplete() {
           log('refusal', response.choices[0].message.refusal)
         }
       },
-      onToolCallResult({
-        tool_call: toolCall,
-        tool_message: toolCallResult,
-      }) {
-        log('tool_message', toolCallResult)
+      onToolCallResult({ tool_message }) {
+        log('tool_call_result', tool_message)
       },
     },
   })
@@ -267,7 +264,7 @@ async function testStream() {
         console.log('tool_call:', tool_call)
       },
       onToolCallResult({ tool_message }) {
-        console.log('tool_message:', tool_message)
+        console.log('tool_call_result:', tool_message)
       },
 
       onPartStart({ part }) {

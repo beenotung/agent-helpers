@@ -1,4 +1,5 @@
 export interface Runner {
+  clone(): Runner
   run<T>(fn: () => T | Promise<T>): Promise<T>
 }
 
@@ -6,6 +7,10 @@ type Func<T> = () => T | Promise<T>
 
 export class SequentialRunner implements Runner {
   private lock = Promise.resolve()
+
+  clone(): SequentialRunner {
+    return new SequentialRunner()
+  }
 
   run<T>(fn: Func<T>): Promise<T> {
     return new Promise<T>((resolve, reject) => {
@@ -32,6 +37,10 @@ export class ConcurrentRunner implements Runner {
     if (!(concurrency >= 1)) {
       throw new Error('concurrency must be at least 1')
     }
+  }
+
+  clone(): ConcurrentRunner {
+    return new ConcurrentRunner(this.concurrency)
   }
 
   get running() {
