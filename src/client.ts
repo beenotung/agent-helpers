@@ -879,7 +879,7 @@ export class Client {
     } & ToolCallGuard,
   ): Promise<ChatCompletionToolMessageParam> {
     let { guardArgumentParsing, guardToolCall, ...rest } = args
-    let content: string
+    let output: string
     try {
       let guardResult = await guardArgumentParsing(args)
       if (guardResult !== true) {
@@ -894,17 +894,17 @@ export class Client {
       if (guardResult !== true) {
         throw guardResult
       }
-      content = await func.callback(input)
+      output = await func.callback(input)
     } catch (error) {
-      content = String(error)
-      if (!content.includes('Error:')) {
-        content = 'Error: ' + content
+      output = String(error)
+      if (!output.includes('Error:')) {
+        output = 'Error: ' + output
       }
     }
     let result: ChatCompletionToolMessageParam = {
       role: 'tool',
       tool_call_id: args.tool_call.id,
-      content,
+      content: output,
     }
     args.new_messages.push(result)
     return result
