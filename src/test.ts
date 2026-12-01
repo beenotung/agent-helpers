@@ -178,6 +178,7 @@ async function testStream() {
 
   mkdirSync('res/response', { recursive: true })
 
+  let last_mode = ''
   let result = await client.streamWithTools({
     // max_completion_tokens: 20,
     messages,
@@ -249,7 +250,17 @@ async function testStream() {
         console.log('[tool_calls]')
       },
       onToolCallDelta({ tool_call_delta }) {
-        // console.log('tool_call_delta:', tool_call_delta)
+        if (tool_call_delta.function?.name) {
+          last_mode = 'function_name'
+          process.stdout.write(tool_call_delta.function.name)
+        }
+        if (tool_call_delta.function?.arguments) {
+          if (last_mode === 'function_name') {
+            process.stdout.write(' ')
+          }
+          last_mode = 'function_arguments'
+          process.stdout.write(tool_call_delta.function.arguments)
+        }
       },
       onToolCallEnd({ tool_call }) {
         console.log('\n[/tool_calls]')
