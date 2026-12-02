@@ -105,10 +105,29 @@ export function make_stream_callbacks() {
     },
     onToolCallEnd({ tool_call }) {
       console.log('\n[/tool_calls]')
+      if (tool_call.type === 'function') {
+        try {
+          let args = JSON.parse(tool_call.function.arguments)
+          tool_call = { ...tool_call }
+          tool_call.function = { ...tool_call.function }
+          tool_call.function.arguments = args
+        } catch (error) {
+          // args is not json
+        }
+      }
       console.log('tool_call:', tool_call)
     },
-    onToolCallResult({ tool_message }) {
-      console.log('tool_call_result:', tool_message)
+    onToolCallResult({ tool_message, output }) {
+      let content = output
+      try {
+        content = JSON.parse(content)
+      } catch (error) {
+        // output is not json
+      }
+      console.log('tool_call_result:', {
+        ...tool_message,
+        content,
+      })
     },
 
     onPartStart({ part }) {
