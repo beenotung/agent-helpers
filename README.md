@@ -7,6 +7,9 @@ Helpers for building tool-calling agents on top of the OpenAI chat completions A
 ## Features
 
 - Tool-call loop: `completeWithTools()` and `streamWithTools()` automatically run tools until the model stops requesting them
+- Custom loop condition: `shouldTerminate` can stop the loop, or return a string to inject a user message and continue
+- Bounded concurrency for parallel tool calls, via `SequentialRunner` and `ConcurrentRunner`
+- Per-call custom tool registry (clonable)
 - Fine-grained streaming callbacks: reasoning, content, refusal and tool-call parts, including per-tool-call name/argument deltas
 - Reasoning field compatibility: captures multiple variants of the field name (`reasoning_content`, `reasoning`)
 - Two guard hooks: `guardArgumentParsing` screens each tool call before its arguments are parsed, and `guardToolCall` judges the parsed (and validated) input afterwards
@@ -30,6 +33,7 @@ let client = createClient({
   api_key: process.env.API_KEY!,
   default_model: 'deepseek-v4.1-flash',
   concurrency: false,
+  max_steps: 100,
 })
 
 client.addFunction({
@@ -53,7 +57,29 @@ let result = await client.completeWithTools({
 - `concurrency: n` runs up to `n` at once (`ConcurrentRunner`).
 - `runner: …` supplies any `Runner` implementation instead, which takes precedence over `concurrency`.
 
-The bound belongs to the client, so it holds across turns rather than being reset for each response.
+Every step awaits its tool calls before the next one starts, so the bound applies within a step, not across steps. Two runs that share a client also share the concurrency limit.
+
+## Deciding When the Loop Ends
+
+`shouldTerminate` is called after every step with that step's tool-call records, and decides what happens next.
+
+- return `true` — stop, and return the responses collected so far
+- return `false` — continue without adding a message, e.g. the tool results are enough
+- return a string — continue and send it as a user message, e.g. the expected tool call has not been invoked yet
+
+```typescript
+let result = await client.completeWithTools({
+  messages: [{ role: 'user', content: 'What is the date today?' }],
+  guardArgumentParsing: alwaysAllow,
+  guardToolCall: alwaysAllow,
+  max_steps: 10, // optional override of the client's max_steps
+  shouldTerminate: untilNoToolCalls,
+})
+```
+
+`untilNoToolCalls` stops when a step requests no tool — the usual end condition, exported as a helper function for common use cases.
+
+`max_steps` caps the loop whatever the condition decides. It defaults to the client's value and can be overridden per call; when it trips, the run ends with that step's tool results unread, and `max_steps_exceeded` marks the run as truncated.
 
 ## Tool Parameters
 
@@ -111,7 +137,10 @@ client.addFunction({
     type: 'object',
     properties: {
       origin: { type: 'string', description: 'IATA airport code, e.g. HKG' },
-      destination: { type: 'string', description: 'IATA airport code, e.g. NRT' },
+      destination: {
+        type: 'string',
+        description: 'IATA airport code, e.g. NRT',
+      },
       passengers: { type: 'integer', minimum: 1 },
       note: { type: 'string' },
     },
@@ -139,6 +168,7 @@ export type CreateClientArgs = {
   api_key: string
   default_model: string
   tools?: ToolRegistry
+  max_steps: number
 } & ({ runner: Runner } | { concurrency: number | false })
 
 export function createClient(args: CreateClientArgs): Client
@@ -149,12 +179,48 @@ export type CompleteArgs = Omit<
 > & { model?: string }
 
 export type CompleteWithToolsArgs = CompleteArgs &
-  ToolCallGuard & {
+  ToolCallGuard &
+  LoopCondition & {
+    /** override the client's tools for this call */
+    tool_registry?: ToolRegistry
     callbacks?: CompletionLoopEventListeners
   }
 
-export type StreamWithToolsArgs = CompleteArgs &
-  ToolCallGuard & { callbacks?: CompleteStreamLoopEventListeners }
+export type StreamWithToolsArgs = Omit<CompleteWithToolsArgs, 'callbacks'> & {
+  callbacks?: CompleteStreamLoopEventListeners
+}
+
+export type LoopCondition = {
+  /** overrides the client's `max_steps`; omit to use the client's value */
+  max_steps?: number
+  shouldTerminate: (
+    args: ReceivedCompletionLoopContext & { tool_calls: ToolCallRecord[] },
+  ) => Result<boolean | ContinueReason>
+}
+
+export type CompleteWithToolsResult = {
+  responses: CompletionResponse[]
+  messages: ChatMessage[]
+  last_response: CompletionResponse
+  /** last response message from llm, not including tool call result or additional user message */
+  last_message: CompletionMessage
+  finish_reason: ChatCompletion['choices'][number]['finish_reason']
+  logprobs: ChatCompletionChunk.Choice.Logprobs | null
+  /** number of model calls this run made */
+  steps: number
+  /** true when `max_steps` stopped the run, rather than the condition */
+  max_steps_exceeded: boolean
+}
+
+export type ToolCallRecord = {
+  tool_call: ToolCall
+  tool_message: ToolCallResult
+  name: string | undefined
+  /** parsed arguments; `undefined` when the callback takes no argument */
+  input: unknown
+  /** string output of the tool call, as the model sees it */
+  output: string
+}
 
 export type ToolCallGuard = {
   /** screen the tool call before its arguments are parsed */
@@ -174,6 +240,10 @@ export class Client {
   client: OpenAI
   default_model: string
   tools: ToolRegistry
+  runner: Runner
+
+  /** an independent copy: its own tool registry and runner */
+  clone(): Client
 
   addFunction<T>(args: AddFunctionArgs<T>): void
 
@@ -191,11 +261,18 @@ export class Client {
   /** loop until all tool calls are completed (streaming) */
   streamWithTools(args: StreamWithToolsArgs): Promise<CompleteWithToolsResult>
 }
+
+export class ToolRegistry {
+  addFunction<T>(args: AddFunctionArgs<T>): void
+  clone(): ToolRegistry
+}
 ```
 
 Helper functions:
 
 ```typescript
+export function untilNoToolCalls(args: { tool_calls: unknown[] }): boolean
+
 export function getReasoning(message: {
   /** some providers name it `reasoning_content`, some `reasoning` */
   reasoning_content?: string | null
