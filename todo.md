@@ -12,9 +12,9 @@ overall plan
 - [ ] mc question answer loop
 - [ ] json answer loop (via tool call?)
 - [ ] free-text question answer loop
-- [ ] terminate condition loop
-  - [ ] callback to check terminate condition
-  - [ ] loop until the terminate condition is met
+- [x] terminate condition loop
+  - [x] callback to check terminate condition
+  - [x] loop until the terminate condition is met
 - [ ] multi-step flow / todo list
 - [ ] sub-agent flow
 - [ ] detect repeated response in loop
