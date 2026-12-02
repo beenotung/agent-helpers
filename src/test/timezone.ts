@@ -9,9 +9,9 @@ import {
   StreamChunk,
   untilNoToolCalls,
   Usage,
-} from './client'
-import { ToolCall } from './tool'
-import { env } from './env'
+} from '../client'
+import { ToolCall } from '../tool'
+import { env } from '../env'
 import {
   mkdirSync,
   readdirSync,
