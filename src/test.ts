@@ -25,6 +25,7 @@ let _client = createClient({
   api_key: env.API_KEY,
   default_model: env.MODEL_NAME,
   concurrency: 2,
+  max_steps: 100,
 })
 
 let mocks = {
@@ -383,6 +384,10 @@ async function testStream() {
         console.log(`[finish_reason]${finish_reason}[/finish_reason]`)
       },
     },
+  })
+  console.log('result', {
+    steps: result.steps,
+    max_steps_exceeded: result.max_steps_exceeded,
   })
 }
 

@@ -17,6 +17,7 @@ export type CreateClientArgs = {
   api_key: string
   default_model: string
   tools?: ToolRegistry
+  max_steps: number
 } & ({ runner: Runner } | { concurrency: number | false })
 
 export function createClient(args: CreateClientArgs) {
@@ -36,6 +37,7 @@ export function createClient(args: CreateClientArgs) {
     default_model: args.default_model,
     tools: args.tools,
     runner,
+    max_steps: args.max_steps,
   })
 }
 
@@ -95,6 +97,8 @@ export type ToolCallGuard = {
 export type RejectReason = string
 
 export type LoopCondition = {
+  /** If not provided, the client's max_steps will be used */
+  max_steps?: number
   /**
    * Custom callback to determine whether to terminate or continue the loop:
    * - return true to terminate the loop
@@ -421,6 +425,8 @@ export type CompleteWithToolsResult = {
   last_message: CompletionMessage
   finish_reason: ChatCompletion['choices'][number]['finish_reason']
   logprobs: ChatCompletionChunk.Choice.Logprobs | null
+  steps: number
+  max_steps_exceeded: boolean
 }
 
 export class Client {
@@ -428,17 +434,20 @@ export class Client {
   default_model: string
   tools: ToolRegistry
   runner: Runner
+  max_steps: number
 
   constructor(args: {
     client: OpenAI
     default_model: string
     tools?: ToolRegistry
     runner: Runner
+    max_steps: number
   }) {
     this.client = args.client
     this.default_model = args.default_model
     this.tools = args.tools ?? new ToolRegistry()
     this.runner = args.runner
+    this.max_steps = args.max_steps
   }
 
   clone(): Client {
@@ -447,6 +456,7 @@ export class Client {
       default_model: this.default_model,
       tools: this.tools.clone(),
       runner: this.runner.clone(),
+      max_steps: this.max_steps,
     })
     return client
   }
@@ -997,6 +1007,12 @@ export class Client {
       callbacks,
       complete,
     } = create_args
+
+    let max_steps = create_args.max_steps ?? this.max_steps
+    if (!(max_steps >= 1)) {
+      throw new Error('max_steps must be at least 1')
+    }
+
     let tool_registry = create_args.tool_registry ?? this.tools
 
     // expand all event listeners, so it is easy to spot out missing invokes
@@ -1011,7 +1027,14 @@ export class Client {
       new_messages,
     }
 
-    for (let step = 1; ; step++) {
+    let steps = 0
+    let max_steps_exceeded = false
+    for (;;) {
+      if (steps >= max_steps) {
+        max_steps_exceeded = true
+        break
+      }
+      steps++
       let new_response = await complete({
         context: create_context,
         complete_args: {
@@ -1046,7 +1069,7 @@ export class Client {
 
       switch (choice.finish_reason) {
         case 'length':
-          if (step > 1) {
+          if (steps > 1) {
             // TODO auto trigger compaction, then retry the step
           }
           // else likely the max_token is too low, e.g. the reasoning already used up all the tokens quota
@@ -1121,6 +1144,8 @@ export class Client {
       finish_reason: last_choice?.finish_reason,
       logprobs: last_choice?.logprobs,
       last_message: last_choice.message,
+      steps,
+      max_steps_exceeded,
     } satisfies CompleteWithToolsResult
   }
 
