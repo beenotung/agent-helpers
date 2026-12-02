@@ -11,6 +11,7 @@ import {
 import { AddFunctionArgs, ToolCall, ToolCallResult, ToolRegistry } from './tool'
 import { Stream } from 'openai/streaming'
 import { ConcurrentRunner, Runner, SequentialRunner } from './runner'
+import { CompletionUsage } from 'openai/resources.js'
 
 export type CreateClientArgs = {
   base_url: string
@@ -344,6 +345,7 @@ export type ReceivedCompletionLoopContext<MessageType = ChatCompletionMessage> =
     response: CompletionResponse
     /** currently received message (from model response) */
     new_message: MessageType
+    total_usage: Usage
   }
 
 /** same as CreateCompletionLoopContext */
@@ -427,6 +429,7 @@ export type CompleteWithToolsResult = {
   logprobs: ChatCompletionChunk.Choice.Logprobs | null
   steps: number
   max_steps_exceeded: boolean
+  total_usage: Usage
 }
 
 export class Client {
@@ -1027,6 +1030,23 @@ export class Client {
       new_messages,
     }
 
+    let total_usage = {
+      completion_tokens: 0,
+      prompt_tokens: 0,
+      total_tokens: 0,
+      completion_tokens_details: {
+        accepted_prediction_tokens: 0,
+        audio_tokens: 0,
+        reasoning_tokens: 0,
+        rejected_prediction_tokens: 0,
+      },
+      prompt_tokens_details: {
+        audio_tokens: 0,
+        cache_write_tokens: 0,
+        cached_tokens: 0,
+      },
+    } satisfies CompletionUsage
+
     let steps = 0
     let max_steps_exceeded = false
     for (;;) {
@@ -1044,6 +1064,30 @@ export class Client {
       })
       new_responses.push(new_response)
 
+      if (new_response.usage) {
+        let usage = new_response.usage
+        total_usage.completion_tokens += usage.completion_tokens || 0
+        total_usage.prompt_tokens += usage.prompt_tokens || 0
+        total_usage.total_tokens += usage.total_tokens || 0
+        if (new_response.usage.completion_tokens_details) {
+          let total = total_usage.completion_tokens_details
+          let usage = new_response.usage.completion_tokens_details
+          total.accepted_prediction_tokens +=
+            usage.accepted_prediction_tokens || 0
+          total.audio_tokens += usage.audio_tokens || 0
+          total.reasoning_tokens += usage.reasoning_tokens || 0
+          total.rejected_prediction_tokens +=
+            usage.rejected_prediction_tokens || 0
+        }
+        if (new_response.usage.prompt_tokens_details) {
+          let total = total_usage.prompt_tokens_details
+          let usage = new_response.usage.prompt_tokens_details
+          total.audio_tokens += usage.audio_tokens || 0
+          total.cache_write_tokens += usage.cache_write_tokens || 0
+          total.cached_tokens += usage.cached_tokens || 0
+        }
+      }
+
       let choice = new_response.choices[0]
       if (!choice) {
         throw new Error('no choice in the response')
@@ -1058,6 +1102,7 @@ export class Client {
         new_messages,
         response: new_response,
         new_message: new_message,
+        total_usage,
       }
 
       if (onResponse) {
@@ -1146,6 +1191,7 @@ export class Client {
       last_message: last_choice.message,
       steps,
       max_steps_exceeded,
+      total_usage,
     } satisfies CompleteWithToolsResult
   }
 
@@ -1332,3 +1378,20 @@ export type StreamChunk = ChatCompletionChunk & {
 }
 
 export type Delta = StreamChunk['choices'][number]['delta']
+
+export type Usage = {
+  completion_tokens: number
+  prompt_tokens: number
+  total_tokens: number
+  completion_tokens_details: {
+    accepted_prediction_tokens: number
+    audio_tokens: number
+    reasoning_tokens: number
+    rejected_prediction_tokens: number
+  }
+  prompt_tokens_details: {
+    audio_tokens: number
+    cache_write_tokens: number
+    cached_tokens: number
+  }
+}

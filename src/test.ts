@@ -8,6 +8,7 @@ import {
   getReasoning,
   StreamChunk,
   untilNoToolCalls,
+  Usage,
 } from './client'
 import { ToolCall } from './tool'
 import { env } from './env'
@@ -181,7 +182,14 @@ function setupForTest() {
     },
   })
 
-  function shouldTerminate(args: { tool_calls: unknown[] }) {
+  function shouldTerminate(args: {
+    tool_calls: unknown[]
+    total_usage: Usage
+  }) {
+    console.log('[total_usage]')
+    console.log(args.total_usage)
+    console.log('[/total_usage]')
+
     if (args.tool_calls.length > 0) {
       return false
     }
@@ -284,6 +292,7 @@ async function testStream() {
   let last_mode = ''
   let result = await client.streamWithTools({
     // max_completion_tokens: 20,
+    // reasoning_effort: 'none',
     messages,
     guardArgumentParsing: alwaysAllow,
     guardToolCall: alwaysAllow,

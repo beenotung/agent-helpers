@@ -5,7 +5,7 @@ overall plan
   - [x] support early terminate in the tool call loops
   - [x] cap the loop with `max_steps`, reported as `max_steps_exceeded`
   - [ ] support count based guard
-  - [ ] include total usage in the loop result
+  - [x] include total usage in the loop result
   - [ ] decide how to handle `finish_reason: 'length'`
 - [ ] context compaction
 - [x] cast.ts integration
@@ -44,7 +44,7 @@ add count based helper tool call guard, not just alwaysAllow / alwaysReject
 
 include total usage in the loop result
 
-- [ ] sum `usage` across every response in the loop, like the SDK runner's `totalUsage()`
+- [x] sum `usage` across every response in the loop, like the SDK runner's `totalUsage()`
 
 ---
 
