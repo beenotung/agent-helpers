@@ -2,7 +2,8 @@ overall plan
 
 - [ ] tool call loop
   - [x] basic loop until no more tool call is needed
-  - [ ] support early terminate in the tool call loops
+  - [x] support early terminate in the tool call loops
+  - [x] cap the loop with `max_steps`, reported as `max_steps_exceeded`
   - [ ] support count based guard
   - [ ] include total usage in the loop result
   - [ ] decide how to handle `finish_reason: 'length'`
@@ -23,9 +24,9 @@ overall plan
 
 ---
 
-support early terminate in the tool call loops
+cancel an in-flight loop
 
-implement either one below, or maybe both?
+`shouldTerminate` ends the loop between steps; it cannot stop a request that is already running.
 
 - [ ] implement AbortSignal for the complete with tools loop
 - [ ] implement early return in event handler
@@ -85,15 +86,15 @@ mc question answer loop
 
 terminate condition loop
 
-- [ ] callback to check terminate condition
-- [ ] loop until the terminate condition is met
-  - [ ] callback of custom logics
+- [x] callback to check terminate condition
+- [x] loop until the terminate condition is met
+  - [x] callback of custom logics
   - [ ] count based guard
 - [ ] generalize for other loops
   - [ ] mc
   - [ ] question answer
   - [ ] json answer
-  - [ ] tool call loop
+  - [x] tool call loop
   - [ ] custom termination condition
 
 ---
