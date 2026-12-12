@@ -26,7 +26,18 @@ export class MemoryFileSystem implements IFileSystem {
     return file
   }
 
-  read_dir(): { names: string[] } {
+  read_dir(args: { path: string }): { names: string[] } {
+    switch (args.path) {
+      case '/':
+      case '.':
+      case './':
+      case '':
+        break
+      default:
+        throw new Error(
+          `This file system is flat, does not support nested directories`,
+        )
+    }
     let names = Object.keys(this.root.files)
     return { names }
   }
