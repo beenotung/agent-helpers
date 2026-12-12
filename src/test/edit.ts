@@ -1,23 +1,45 @@
 import { describe, int, object, optional, string, url } from 'cast.ts'
 import { alwaysAllow, createClient } from '../client'
 import { env } from '../env'
-import { copyFileSync, mkdirSync, readFileSync } from 'fs'
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { cleanup_res_dir, make_stream_callbacks } from './helpers'
 import { resolve } from 'path'
 import { PersistentFileSystem } from '../plugins/vfs/fs'
+import { createMemoryFile, MemoryFileSystem } from '../plugins/vfs/mem'
 
+// let srcFile = 'README.md'
+let srcFile = 'README-test.md'
 let root = resolve('res/workspace')
-let vfs = new PersistentFileSystem({ root })
 
 function setup() {
   cleanup_res_dir()
   mkdirSync(root, { recursive: true })
-  copyFileSync('README.md', `${root}/README-en.md`)
-  copyFileSync('README.md', `${root}/README-hk.md`)
+
+  // let vfs = new PersistentFileSystem({ root })
+  // copyFileSync(srcFile, `${root}/README-en.md`)
+  // copyFileSync(srcFile, `${root}/README-hk.md`)
+  // function getTestContent() {
+  //   let en = readFileSync(`${root}/README-en.md`, 'utf-8')
+  //   let hk = readFileSync(`${root}/README-hk.md`, 'utf-8')
+  //   return { en, hk }
+  // }
+
+  let vfs = new MemoryFileSystem()
+  let content = readFileSync(srcFile, 'utf-8')
+  let vfile = createMemoryFile(content)
+  vfs.root.files['README-en.md'] = vfile
+  vfs.root.files['README-hk.md'] = vfile
+  function getTestContent() {
+    let en = vfs.root.files['README-en.md'].content
+    let hk = vfs.root.files['README-hk.md'].content
+    return { en, hk }
+  }
+
+  return { vfs, getTestContent }
 }
 
 async function main() {
-  setup()
+  let { vfs, getTestContent } = setup()
 
   let client = createClient({
     base_url: env.PROVIDER_URL,
@@ -79,6 +101,11 @@ async function main() {
         ...input,
         mode: 'replace',
       })
+      writeFileSync(
+        root + input.path,
+        vfs.root.files[input.path].content,
+        'utf-8',
+      )
       return 'replaced'
     },
   })
@@ -100,6 +127,11 @@ async function main() {
         ...input,
         mode: 'replace_all',
       })
+      writeFileSync(
+        root + input.path,
+        vfs.root.files[input.path].content,
+        'utf-8',
+      )
       return `replaced ${result.matches} occurrences.`
     },
   })
@@ -120,8 +152,7 @@ async function main() {
         : true
     },
     shouldTerminate: args => {
-      let en = readFileSync(`${root}/README-en.md`, 'utf-8')
-      let hk = readFileSync(`${root}/README-hk.md`, 'utf-8')
+      let { en, hk } = getTestContent()
       if (en === hk) {
         return `The README-hk.md file is not updated yet.`
       }
@@ -142,6 +173,12 @@ call stats:
   console.log('total_usage:', result.total_usage)
   console.log('steps:', result.steps)
   console.log('max_steps_exceeded:', result.max_steps_exceeded)
+
+  writeFileSync(
+    `${root}/README-hk.md`,
+    vfs.root.files['README-hk.md'].content,
+    'utf-8',
+  )
 }
 main().catch(error => {
   console.error(error)
