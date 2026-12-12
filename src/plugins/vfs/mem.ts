@@ -104,3 +104,14 @@ export type MemoryDirectory = {
 export type MemoryFile = IFileStat & {
   content: string
 }
+
+export function createMemoryFile(content: string): MemoryFile {
+  let now = Date.now()
+  return {
+    ctime: now,
+    atime: null,
+    mtime: now,
+    size: content.length,
+    content,
+  }
+}
