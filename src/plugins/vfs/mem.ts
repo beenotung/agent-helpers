@@ -1,0 +1,84 @@
+import {
+  edit_content,
+  EditResult,
+  FileChunk,
+  IFileStat,
+  IFileSystem,
+} from './base'
+
+/** for simplicity, the files is flatten, without nested directories */
+export class MemoryFileSystem implements IFileSystem {
+  root: MemoryDirectory
+
+  constructor(args: { root: MemoryDirectory }) {
+    this.root = args.root
+  }
+
+  resolve_file(path: string): MemoryFile {
+    let name = path
+    if (name[0] === '/') {
+      name = name.slice(1)
+    }
+    let file = this.root.files[name]
+    if (!file) {
+      throw new Error(`File "${path}" not found`)
+    }
+    return file
+  }
+
+  read_dir(): { names: string[] } {
+    let names = Object.keys(this.root.files)
+    return { names }
+  }
+
+  stat_file(args: { path: string }): IFileStat {
+    let file = this.resolve_file(args.path)
+    return {
+      ctime: file.ctime,
+      atime: file.atime,
+      mtime: file.mtime,
+      size: file.size,
+    }
+  }
+
+  read_file(args: { path: string; offset: number; length: number }): FileChunk {
+    let file = this.resolve_file(args.path)
+    let chunk_content = file.content.slice(
+      args.offset,
+      args.offset + args.length,
+    )
+    return {
+      chunk_size: chunk_content.length,
+      chunk_content,
+      file_size: file.size,
+      remain_size: file.size - args.offset - chunk_content.length,
+    }
+  }
+
+  edit_file(args: {
+    path: string
+    pattern: string
+    replacement: string
+    mode: 'replace' | 'replace_all'
+  }): EditResult {
+    let file = this.resolve_file(args.path)
+    let result = edit_content({
+      content: file.content,
+      pattern: args.pattern,
+      replacement: args.replacement,
+      mode: args.mode,
+    })
+    file.mtime = Date.now()
+    file.content = result.new_content
+    file.size = result.new_content.length
+    return result
+  }
+}
+
+export type MemoryDirectory = {
+  files: Record<string, MemoryFile>
+}
+
+export type MemoryFile = IFileStat & {
+  content: string
+}
