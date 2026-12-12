@@ -47,6 +47,7 @@ export class MemoryFileSystem implements IFileSystem {
       args.offset,
       args.offset + args.length,
     )
+    file.atime = Date.now()
     return {
       chunk_size: chunk_content.length,
       chunk_content,
@@ -62,6 +63,12 @@ export class MemoryFileSystem implements IFileSystem {
     mode: 'replace' | 'replace_all'
   }): EditResult {
     let file = this.resolve_file(args.path)
+    if (!file.atime) {
+      throw new Error('The file has not been read yet.')
+    }
+    if (file.atime < file.mtime) {
+      throw new Error('The file has been modified since last read.')
+    }
     let result = edit_content({
       content: file.content,
       pattern: args.pattern,
