@@ -1,61 +1,19 @@
 import { describe, int, object, optional, string, url } from 'cast.ts'
 import { alwaysAllow, createClient } from '../client'
 import { env } from '../env'
-import {
-  closeSync,
-  copyFileSync,
-  mkdirSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  readSync,
-  statSync,
-  writeFileSync,
-} from 'fs'
+import { copyFileSync, mkdirSync, readFileSync } from 'fs'
 import { cleanup_res_dir, make_stream_callbacks } from './helpers'
 import { resolve } from 'path'
+import { PersistentFileSystem } from '../plugins/vfs/fs'
 
 let root = resolve('res/workspace')
+let vfs = new PersistentFileSystem({ root })
 
 function setup() {
   cleanup_res_dir()
   mkdirSync(root, { recursive: true })
   copyFileSync('README.md', `${root}/README-en.md`)
   copyFileSync('README.md', `${root}/README-hk.md`)
-}
-
-function checkDir(path: string) {
-  path = resolve(root, path)
-  if (path !== root && !path.startsWith(root + '/')) {
-    throw `Error: "${path}" is not a valid path, it should stay in the root directory`
-  }
-
-  let stat = statSync(path)
-  if (stat.isFile()) {
-    throw `Error: "${path}" is a file, not a directory`
-  }
-  if (!stat.isDirectory()) {
-    throw `Error: "${path}" is not a directory`
-  }
-
-  return path
-}
-
-function checkFile(path: string) {
-  path = resolve(root, path)
-  if (!path.startsWith(root + '/')) {
-    throw `Error: "${path}" is not a valid path, it should stay in the root directory`
-  }
-
-  let stat = statSync(path)
-  if (stat.isDirectory()) {
-    throw `Error: "${path}" is a directory, not a file`
-  }
-  if (!stat.isFile()) {
-    throw `Error: "${path}" is not a file`
-  }
-
-  return { path, size: stat.size }
 }
 
 async function main() {
@@ -84,9 +42,8 @@ async function main() {
     }),
     callback: input => {
       calls.read_dir++
-      let path = checkDir(input.path)
-      let files = readdirSync(path)
-      return JSON.stringify({ files })
+      let result = vfs.read_dir({ path: input.path })
+      return JSON.stringify(result)
     },
   })
 
@@ -100,24 +57,8 @@ async function main() {
     }),
     callback: input => {
       calls.read_file++
-
-      let { path, size } = checkFile(input.path)
-      let offset = input.offset || 0
-      let length = input.length || 1000
-
-      let buffer = Buffer.alloc(length)
-      let fd = openSync(path, 'r')
-      try {
-        let amount = readSync(fd, buffer, 0, length, offset)
-        let chunk = buffer.toString('utf-8', 0, amount)
-        return JSON.stringify({
-          amount,
-          chunk,
-          size,
-        })
-      } finally {
-        closeSync(fd)
-      }
+      let result = vfs.read_file(input)
+      return JSON.stringify(result)
     },
   })
 
@@ -134,22 +75,11 @@ async function main() {
     }),
     callback: input => {
       calls.replace++
-      if (input.pattern === input.replacement) {
-        return `Error: the pattern and replacement are the same.`
-      }
-      let { path } = checkFile(input.path)
-      let content = readFileSync(path, 'utf-8')
-      let parts = content.split(input.pattern)
-      let matches = parts.length - 1
-      if (matches === 0) {
-        return `Error: the pattern has no matches.`
-      }
-      if (matches !== 1) {
-        return `Error: the pattern has ${matches} matches, it should have exactly one match. If you replace multiple times, use replace_all instead.`
-      }
-      content = parts.join(input.replacement)
-      writeFileSync(path, content, 'utf-8')
-      return 'replaced.'
+      vfs.edit_file({
+        ...input,
+        mode: 'replace',
+      })
+      return 'replaced'
     },
   })
 
@@ -166,19 +96,11 @@ async function main() {
     }),
     callback: input => {
       calls.replace_all++
-      if (input.pattern === input.replacement) {
-        return `Error: the pattern and replacement are the same.`
-      }
-      let { path } = checkFile(input.path)
-      let content = readFileSync(path, 'utf-8')
-      let parts = content.split(input.pattern)
-      let matches = parts.length - 1
-      if (matches === 0) {
-        return `Error: the pattern has no matches.`
-      }
-      content = parts.join(input.replacement)
-      writeFileSync(path, content, 'utf-8')
-      return `replaced ${matches} occurrences.`
+      let result = vfs.edit_file({
+        ...input,
+        mode: 'replace_all',
+      })
+      return `replaced ${result.matches} occurrences.`
     },
   })
 
