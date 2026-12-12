@@ -108,7 +108,7 @@ async function main() {
     messages: [
       {
         role: 'user',
-        content: 'Translate the readme file into zh-hk',
+        content: 'Translate the README-en.md file into README-hk.md file.',
       },
     ],
     guardArgumentParsing: alwaysAllow,
@@ -123,7 +123,7 @@ async function main() {
       let en = readFileSync(`${root}/README-en.md`, 'utf-8')
       let hk = readFileSync(`${root}/README-hk.md`, 'utf-8')
       if (en === hk) {
-        return `The readme file is not translated yet.`
+        return `The README-hk.md file is not updated yet.`
       }
       if (args.tool_calls.length === 0) {
         return true
