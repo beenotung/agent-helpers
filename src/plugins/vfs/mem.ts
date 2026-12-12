@@ -41,18 +41,22 @@ export class MemoryFileSystem implements IFileSystem {
     }
   }
 
-  read_file(args: { path: string; offset: number; length: number }): FileChunk {
+  read_file(args: {
+    path: string
+    offset?: number
+    length?: number
+  }): FileChunk {
     let file = this.resolve_file(args.path)
-    let chunk_content = file.content.slice(
-      args.offset,
-      args.offset + args.length,
-    )
+    let offset = args.offset || 0
+    let length = args.length || 1000
+
+    let chunk_content = file.content.slice(offset, offset + length)
     file.atime = Date.now()
     return {
       chunk_size: chunk_content.length,
       chunk_content,
       file_size: file.size,
-      remain_size: file.size - args.offset - chunk_content.length,
+      remain_size: file.size - offset - chunk_content.length,
     }
   }
 
