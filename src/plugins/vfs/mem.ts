@@ -10,8 +10,8 @@ import {
 export class MemoryFileSystem implements IFileSystem {
   root: MemoryDirectory
 
-  constructor(args: { root: MemoryDirectory }) {
-    this.root = args.root
+  constructor(args?: { root?: MemoryDirectory }) {
+    this.root = args?.root || { files: {} }
   }
 
   resolve_file(path: string): MemoryFile {
