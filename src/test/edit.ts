@@ -2,21 +2,21 @@ import { describe, int, object, optional, string, url } from 'cast.ts'
 import { alwaysAllow, createClient } from '../client'
 import { env } from '../env'
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
-import { make_stream_callbacks } from './helpers'
+import { make_stream_callbacks, res_dir } from './helpers'
 import { resolve } from 'path'
 import { PersistentFileSystem } from '../plugins/vfs/fs'
 import { createMemoryFile, MemoryFileSystem } from '../plugins/vfs/mem'
 
 // let srcFile = 'README.md'
 let srcFile = 'README-test.md'
-let root = resolve('res/workspace')
+let workspace_dir = res_dir.prepare_dir('workspace', { clear: true })
 
 function setup() {
-  mkdirSync(root, { recursive: true })
+  let content = readFileSync(srcFile, 'utf-8')
+  workspace_dir.write_file('README-en.md', content)
+  workspace_dir.write_file('README-hk.md', content)
 
   // let vfs = new PersistentFileSystem({ root })
-  // copyFileSync(srcFile, `${root}/README-en.md`)
-  // copyFileSync(srcFile, `${root}/README-hk.md`)
   // function getTestContent() {
   //   let en = readFileSync(`${root}/README-en.md`, 'utf-8')
   //   let hk = readFileSync(`${root}/README-hk.md`, 'utf-8')
@@ -24,7 +24,6 @@ function setup() {
   // }
 
   let vfs = new MemoryFileSystem()
-  let content = readFileSync(srcFile, 'utf-8')
   vfs.root.files['README-en.md'] = createMemoryFile(content)
   vfs.root.files['README-hk.md'] = createMemoryFile(content)
   function getTestContent() {
@@ -107,11 +106,8 @@ async function main() {
         ...input,
         mode: 'replace',
       })
-      writeFileSync(
-        root + input.path,
-        vfs.root.files[input.path].content,
-        'utf-8',
-      )
+      // dump in-memory vfile to disk for inspect
+      workspace_dir.write_file(input.path, vfs.root.files[input.path].content)
       return 'replaced'
     },
   })
@@ -133,11 +129,8 @@ async function main() {
         ...input,
         mode: 'replace_all',
       })
-      writeFileSync(
-        root + input.path,
-        vfs.root.files[input.path].content,
-        'utf-8',
-      )
+      // dump in-memory vfile to disk for inspect
+      workspace_dir.write_file(input.path, vfs.root.files[input.path].content)
       return `replaced ${result.matches} occurrences.`
     },
   })
@@ -158,12 +151,10 @@ async function main() {
         : true
     },
     shouldTerminate: args => {
-      let { en, hk } = getTestContent()
-      writeFileSync('en.md', en, 'utf-8')
-      writeFileSync('hk.md', hk, 'utf-8')
       if (args.tool_calls.length > 0) {
         return false
       }
+      let { en, hk } = getTestContent()
       if (en !== hk) {
         return false
       }
@@ -185,12 +176,6 @@ call stats:
   console.log('total_usage:', result.total_usage)
   console.log('steps:', result.steps)
   console.log('max_steps_exceeded:', result.max_steps_exceeded)
-
-  writeFileSync(
-    `${root}/README-hk.md`,
-    vfs.root.files['README-hk.md'].content,
-    'utf-8',
-  )
 }
 main().catch(error => {
   console.error(error)
