@@ -25,9 +25,8 @@ function setup() {
 
   let vfs = new MemoryFileSystem()
   let content = readFileSync(srcFile, 'utf-8')
-  let vfile = createMemoryFile(content)
-  vfs.root.files['README-en.md'] = vfile
-  vfs.root.files['README-hk.md'] = vfile
+  vfs.root.files['README-en.md'] = createMemoryFile(content)
+  vfs.root.files['README-hk.md'] = createMemoryFile(content)
   function getTestContent() {
     let en = vfs.root.files['README-en.md'].content
     let hk = vfs.root.files['README-hk.md'].content
