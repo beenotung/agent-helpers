@@ -1,9 +1,8 @@
 import { describe, int, object, optional, string, url } from 'cast.ts'
 import { alwaysAllow, createClient } from '../client'
 import { env } from '../env'
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { existsSync, readFileSync } from 'fs'
 import { make_stream_callbacks, res_dir } from './helpers'
-import { resolve } from 'path'
 import { PersistentFileSystem } from '../plugins/vfs/fs'
 import { createMemoryFile, MemoryFileSystem } from '../plugins/vfs/mem'
 
@@ -11,8 +10,34 @@ import { createMemoryFile, MemoryFileSystem } from '../plugins/vfs/mem'
 let srcFile = 'README-test.md'
 let workspace_dir = res_dir.prepare_dir('workspace', { clear: true })
 
+function prepareSrcFile(): string {
+  if (existsSync(srcFile)) {
+    return readFileSync(srcFile, 'utf-8')
+  }
+  let content = readFileSync('README.md', 'utf-8')
+  let index = content.indexOf('## Usage Example')
+  if (index === -1) {
+    throw new Error('Usage Example not found in README.md')
+  }
+  index = content.indexOf('##', index + 1)
+  if (index === -1) {
+    return content
+  }
+  let before = content.slice(0, index).trim()
+  let middle = '... omitted parts ...'
+  index = content.indexOf('## Reasoning field names', index)
+  if (index === -1) {
+    index = content.indexOf('## License')
+  }
+  if (index === -1) {
+    return before + '\n\n' + middle
+  }
+  let after = content.slice(index)
+  return [before, middle, after].join('\n\n')
+}
+
 function setup() {
-  let content = readFileSync(srcFile, 'utf-8')
+  let content = prepareSrcFile().trim()
   workspace_dir.write_file('README-en.md', content)
   workspace_dir.write_file('README-hk.md', content)
 
