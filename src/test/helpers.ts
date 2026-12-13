@@ -1,50 +1,81 @@
 import {
+  existsSync,
   mkdirSync,
   readdirSync,
   rmdirSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from 'fs'
 import { CompleteStreamLoopEventListeners } from '../client'
+import { join } from 'path'
 
-export function cleanup_res_dir() {
-  let filenames = readdirSync('res')
-  for (let filename of filenames) {
-    if (filename === 'response' || filename.startsWith('response-')) {
-      let dir = `res/${filename}`
-      let filenames = readdirSync(dir)
-      for (let filename of filenames) {
-        unlinkSync(`${dir}/${filename}`)
-      }
-      rmdirSync(dir)
-    }
+function del(path: string) {
+  if (!existsSync(path)) {
+    return
   }
+  let stat = statSync(path)
+  if (stat.isFile()) {
+    unlinkSync(path)
+    return
+  }
+  let names = readdirSync(path)
+  for (let name of names) {
+    del(join(path, name))
+  }
+  rmdirSync(path)
 }
 
+export function prepare_dir(dir: string, options: { clear?: boolean } = {}) {
+  if (options.clear) {
+    del(dir)
+  }
+  mkdirSync(dir, { recursive: true })
+  return {
+    write_file(name: string, content: string | object) {
+      if (typeof content === 'object') {
+        content = JSON.stringify(content, null, 2) + '\n'
+      }
+      let file = join(dir, name)
+      writeFileSync(file, content, 'utf-8')
+    },
+    prepare_dir(name: string, options: { clear?: boolean } = {}) {
+      return prepare_dir(join(dir, name), options)
+    },
+  }
+}
+type Dir = ReturnType<typeof prepare_dir>
+
+export let res_dir = prepare_dir('res')
+
 export function make_stream_callbacks() {
-  mkdirSync('res/response', { recursive: true })
+  let responses_dir = res_dir.prepare_dir('responses', { clear: true })
+  let chunks_dir = res_dir.prepare_dir('chunks', { clear: true })
+
+  let chunk_dirs: Dir[] = []
 
   let last_mode = ''
   let callbacks: CompleteStreamLoopEventListeners = {
     onStreamStart({ new_responses }) {
       console.log('[stream]')
-      mkdirSync(`res/response-${new_responses.length}`)
+      chunk_dirs[new_responses.length] = chunks_dir.prepare_dir(
+        `response-${new_responses.length}`,
+      )
     },
     onChunk({ new_responses, chunk, chunk_index }) {
       // console.log(`[chunk ${chunk_index}]`)
       // console.log(JSON.stringify(chunk, null, 2))
       // console.log(`[/chunk ${chunk_index}]`)
-      // writeFileSync(`chunks/chunk-${i}.json`, JSON.stringify(chunk, null, 2))
-      writeFileSync(
-        `res/response-${new_responses.length}/chunk-${chunk_index}.json`,
-        JSON.stringify(chunk, null, 2) + '\n',
+      chunk_dirs[new_responses.length].write_file(
+        `chunk-${chunk_index}.json`,
+        chunk,
       )
     },
     onStreamEnd({ new_responses, response }) {
       console.log('[/stream]')
-      writeFileSync(
-        `res/response/response-${new_responses.length}.json`,
-        JSON.stringify(response, null, 2) + '\n',
+      responses_dir.write_file(
+        `response-${new_responses.length}.json`,
+        response,
       )
     },
 

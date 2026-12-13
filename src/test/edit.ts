@@ -2,7 +2,7 @@ import { describe, int, object, optional, string, url } from 'cast.ts'
 import { alwaysAllow, createClient } from '../client'
 import { env } from '../env'
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
-import { cleanup_res_dir, make_stream_callbacks } from './helpers'
+import { make_stream_callbacks } from './helpers'
 import { resolve } from 'path'
 import { PersistentFileSystem } from '../plugins/vfs/fs'
 import { createMemoryFile, MemoryFileSystem } from '../plugins/vfs/mem'
@@ -12,7 +12,6 @@ let srcFile = 'README-test.md'
 let root = resolve('res/workspace')
 
 function setup() {
-  cleanup_res_dir()
   mkdirSync(root, { recursive: true })
 
   // let vfs = new PersistentFileSystem({ root })

@@ -3,7 +3,7 @@ import { alwaysAllow, createClient, getReasoning, Usage } from '../client'
 import { env } from '../env'
 import { mkdirSync } from 'fs'
 import { int, object, string, timestamp } from 'cast.ts'
-import { cleanup_res_dir, make_stream_callbacks } from './helpers'
+import { make_stream_callbacks } from './helpers'
 
 let _client = createClient({
   base_url: env.PROVIDER_URL,
@@ -286,12 +286,7 @@ async function testStream() {
   })
 }
 
-function cleanup() {
-  cleanup_res_dir()
-}
-
 async function main() {
-  cleanup()
   // await testComplete()
   await testStream()
 }
