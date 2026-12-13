@@ -51,6 +51,7 @@ export let res_dir = prepare_dir('res')
 export function make_stream_callbacks() {
   let responses_dir = res_dir.prepare_dir('responses', { clear: true })
   let chunks_dir = res_dir.prepare_dir('chunks', { clear: true })
+  let messages_dir = res_dir.prepare_dir('messages', { clear: true })
 
   let chunk_dirs: Dir[] = []
 
@@ -76,6 +77,16 @@ export function make_stream_callbacks() {
       responses_dir.write_file(
         `response-${new_responses.length}.json`,
         response,
+      )
+    },
+    onMessage(args) {
+      messages_dir.write_file(
+        `message-${args.new_messages.length}-${args.type}.json`,
+        args.type === 'completion'
+          ? args.completion_message
+          : args.type === 'tool'
+            ? args.tool_message
+            : args.continue_message,
       )
     },
 
