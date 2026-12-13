@@ -95,7 +95,8 @@ async function main() {
     parameters: object({
       path: string({ description: 'including dir and file', minLength: 1 }),
       pattern: string({
-        description: 'should be specific to have only one match',
+        description:
+          'the exact string to match — literal characters, not a regex or glob. It must appear verbatim in the file, spaces and newlines included. Add enough surrounding context to make it unique.',
         nonEmpty: true,
       }),
       replacement: string(),
@@ -118,7 +119,8 @@ async function main() {
     parameters: object({
       path: string({ description: 'including dir and file', minLength: 1 }),
       pattern: string({
-        description: 'should be specific to have only one match',
+        description:
+          'the exact string to match — literal characters, not a regex or glob. It must appear verbatim in the file, spaces and newlines included. Every occurrence is replaced, so pick a distinctive snippet; use `replace` when only one occurrence should change.',
         nonEmpty: true,
       }),
       replacement: string(),
