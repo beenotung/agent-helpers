@@ -11,9 +11,9 @@ export type IFileSystem = {
 
   edit_file(args: {
     path: string
-    pattern: string
-    replacement: string
-    mode: 'replace' | 'replace_all'
+    old_text: string
+    new_text: string
+    expected_matches: number
   }): Result<EditResult>
 }
 
@@ -45,21 +45,38 @@ export type EditResult = {
 
 export function edit_content(args: {
   content: string
-  pattern: string
-  replacement: string
-  mode: 'replace' | 'replace_all'
+  old_text: string
+  new_text: string
+  expected_matches: number
 }) {
   let old_content = args.content
-  let parts = old_content.split(args.pattern)
+  let parts = old_content.split(args.old_text)
   let matches = parts.length - 1
-  if (matches === 0) {
-    throw new Error('The pattern has no matches.')
+  if (matches !== args.expected_matches) {
+    let message = `The pattern has ${formatMatches(matches)}, but expected exactly ${formatMatches(
+      args.expected_matches,
+    )}.`
+    if (matches === 0) {
+      message += ` The pattern is matched literally, not treated as a regex or glob pattern.`
+    } else if (args.expected_matches === 1 && matches > 1) {
+      message += ` Add surrounding content to match uniquely, or use replace_all if multiple matches are expected.`
+    } else if (matches > args.expected_matches) {
+      message += ` Add surrounding content to narrow down the matches, or correct the number of expected matches.`
+    } else if (matches < args.expected_matches) {
+      message += ` Correct the pattern and/or the number of expected matches.`
+    }
+    throw new Error(message)
   }
-  if (args.mode === 'replace' && matches !== 1) {
-    throw new Error(
-      `The pattern has ${matches} matches, it should have exactly one match. Either expand the pattern to narrow down the matches, or use replace_all for multiple instances replacement.`,
-    )
-  }
-  let new_content = parts.join(args.replacement)
+  let new_content = parts.join(args.new_text)
   return { matches, old_content, new_content }
+}
+
+function formatMatches(matches: number) {
+  if (matches === 0) {
+    return 'no matches'
+  }
+  if (matches === 1) {
+    return 'one match'
+  }
+  return `${matches} matches`
 }

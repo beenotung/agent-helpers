@@ -57,15 +57,14 @@ async function main() {
   let calls = {
     read_dir: 0,
     read_file: 0,
-    replace: 0,
-    replace_all: 0,
+    edit_file: 0,
   }
 
   client.addFunction({
     name: 'read_dir',
     description: 'get list of files and directories in a directory',
     parameters: object({
-      path: string({ description: 'including dir and file', minLength: 1 }),
+      path: string({ description: 'including dir and filename', minLength: 1 }),
     }),
     callback: input => {
       calls.read_dir++
@@ -78,7 +77,7 @@ async function main() {
     name: 'read_file',
     description: 'read a file by chunk',
     parameters: object({
-      path: string({ description: 'including dir and file', minLength: 1 }),
+      path: string({ description: 'including dir and filename', minLength: 1 }),
       offset: optional(int({ description: 'default 0', min: 0 })),
       length: optional(int({ description: 'default 1000', min: 1, max: 1000 })),
     }),
@@ -90,46 +89,24 @@ async function main() {
   })
 
   client.addFunction({
-    name: 'replace',
-    description: 'replace file content by pattern',
+    name: 'edit_file',
+    description: 'replace old_text with new_text',
     parameters: object({
-      path: string({ description: 'including dir and file', minLength: 1 }),
-      pattern: string({
-        description:
-          'the exact string to match — literal characters, not a regex or glob. It must appear verbatim in the file, spaces and newlines included. Add enough surrounding context to make it unique.',
+      path: string({ description: 'including dir and filename', minLength: 1 }),
+      old_text: string({
+        description: 'spaces and newlines are also matched exactly',
         nonEmpty: true,
       }),
-      replacement: string(),
+      new_text: string(),
+      expected_matches: optional(int({ description: 'default 1', min: 1 })),
     }),
     callback: input => {
-      calls.replace++
-      vfs.edit_file({
-        ...input,
-        mode: 'replace',
-      })
-      // dump in-memory vfile to disk for inspect
-      workspace_dir.write_file(input.path, vfs.root.files[input.path].content)
-      return 'replaced'
-    },
-  })
-
-  client.addFunction({
-    name: 'replace_all',
-    description: 'replace all occurrences of pattern in file',
-    parameters: object({
-      path: string({ description: 'including dir and file', minLength: 1 }),
-      pattern: string({
-        description:
-          'the exact string to match — literal characters, not a regex or glob. It must appear verbatim in the file, spaces and newlines included. Every occurrence is replaced, so pick a distinctive snippet; use `replace` when only one occurrence should change.',
-        nonEmpty: true,
-      }),
-      replacement: string(),
-    }),
-    callback: input => {
-      calls.replace_all++
+      calls.edit_file++
       let result = vfs.edit_file({
-        ...input,
-        mode: 'replace_all',
+        path: input.path,
+        old_text: input.old_text,
+        new_text: input.new_text,
+        expected_matches: input.expected_matches || 1,
       })
       // dump in-memory vfile to disk for inspect
       workspace_dir.write_file(input.path, vfs.root.files[input.path].content)
@@ -147,7 +124,7 @@ async function main() {
     guardArgumentParsing: alwaysAllow,
     guardToolCall: args => {
       return args.tool_call.type === 'function' &&
-        args.tool_call.function.name.includes('replace') &&
+        args.tool_call.function.name === 'edit_file' &&
         args.tool_call.function.arguments.includes('README-en.md')
         ? `The english version is for reference, not for edit.`
         : true
@@ -167,8 +144,7 @@ The README-hk.md file is not updated yet.
 call stats:
 - read_dir: ${calls.read_dir}
 - read_file: ${calls.read_file}
-- replace: ${calls.replace}
-- replace_all: ${calls.replace_all}
+- edit_file: ${calls.edit_file}
 `,
       )
     },

@@ -106,12 +106,12 @@ export class PersistentFileSystem implements IFileSystem {
 
   edit_file(args: {
     path: string
-    pattern: string
-    replacement: string
-    mode: 'replace' | 'replace_all'
+    old_text: string
+    new_text: string
+    expected_matches: number
   }): EditResult {
-    if (args.pattern === args.replacement) {
-      throw new Error('The pattern and replacement are the same.')
+    if (args.old_text === args.new_text) {
+      throw new Error('The old_text and new_text are the same.')
     }
     let { path, stat } = this.checkFile(args)
     let atime = this.file_atime_map.get(path)
@@ -126,9 +126,9 @@ export class PersistentFileSystem implements IFileSystem {
     }
     let result = edit_content({
       content: readFileSync(path, 'utf-8'),
-      pattern: args.pattern,
-      replacement: args.replacement,
-      mode: args.mode,
+      old_text: args.old_text,
+      new_text: args.new_text,
+      expected_matches: args.expected_matches,
     })
     writeFileSync(path, result.new_content, 'utf-8')
     return result

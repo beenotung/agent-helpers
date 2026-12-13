@@ -73,10 +73,13 @@ export class MemoryFileSystem implements IFileSystem {
 
   edit_file(args: {
     path: string
-    pattern: string
-    replacement: string
-    mode: 'replace' | 'replace_all'
+    old_text: string
+    new_text: string
+    expected_matches: number
   }): EditResult {
+    if (args.old_text === args.new_text) {
+      throw new Error('The old_text and new_text are the same.')
+    }
     let file = this.resolve_file(args.path)
     if (!file.atime) {
       throw new Error('The file has not been read yet.')
@@ -86,9 +89,9 @@ export class MemoryFileSystem implements IFileSystem {
     }
     let result = edit_content({
       content: file.content,
-      pattern: args.pattern,
-      replacement: args.replacement,
-      mode: args.mode,
+      old_text: args.old_text,
+      new_text: args.new_text,
+      expected_matches: args.expected_matches,
     })
     file.mtime = Date.now()
     file.content = result.new_content
