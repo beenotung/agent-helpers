@@ -37,6 +37,14 @@ function setup() {
   return { vfs, getTestContent }
 }
 
+function mirror(message: string) {
+  message = message.trim()
+  console.log('v'.repeat(32))
+  console.log(message)
+  console.log('^'.repeat(32))
+  return message
+}
+
 async function main() {
   let { vfs, getTestContent } = setup()
 
@@ -152,19 +160,25 @@ async function main() {
     },
     shouldTerminate: args => {
       let { en, hk } = getTestContent()
-      if (en === hk) {
-        return `The README-hk.md file is not updated yet.`
+      writeFileSync('en.md', en, 'utf-8')
+      writeFileSync('hk.md', hk, 'utf-8')
+      if (args.tool_calls.length > 0) {
+        return false
       }
-      if (args.tool_calls.length === 0) {
-        return true
+      if (en !== hk) {
+        return false
       }
-      return `
+      return mirror(
+        `
+The README-hk.md file is not updated yet.
+
 call stats:
 - read_dir: ${calls.read_dir}
 - read_file: ${calls.read_file}
 - replace: ${calls.replace}
 - replace_all: ${calls.replace_all}
-`.trim()
+`,
+      )
     },
     callbacks: make_stream_callbacks(),
   })
