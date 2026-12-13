@@ -81,6 +81,18 @@ let result = await client.completeWithTools({
 
 `max_steps` caps the loop whatever the condition decides. It defaults to the client's value and can be overridden per call; when it trips, the run ends with that step's tool results unread, and `max_steps_exceeded` marks the run as truncated.
 
+Returning a string appends a user message, and `onInjectedMessage` fires with it, so a caller can record what the loop added on its own:
+
+```typescript
+callbacks: {
+  onInjectedMessage({ trigger, injected_message }) {
+    console.log(`[${trigger}]`, injected_message.content)
+  },
+},
+```
+
+`injected_message` is the message the model receives on the next step, and `trigger` is `'shouldTerminate'` in this case.
+
 ## Tool Parameters
 
 `addFunction` takes three registration shapes, trading control against safety. All three register the same tool below, so what changes is the `parameters` block and whether you have to write the callback's type yourself. A callback returns a string, or a promise of one — `async` is only needed when the work actually awaits something — and that string becomes the tool result the model reads.
@@ -220,6 +232,13 @@ export type ToolCallRecord = {
   input: unknown
   /** string output of the tool call, as the model sees it */
   output: string
+}
+
+export type InjectedMessage = {
+  /** the cause of the injection */
+  trigger: 'shouldTerminate'
+  /** the message the model receives on the next step */
+  injected_message: ChatCompletionUserMessageParam
 }
 
 export type ToolCallGuard = {

@@ -126,6 +126,12 @@ export type ToolCallRecord = {
   output: string
 }
 
+export type InjectedMessage = {
+  // TODO add compaction as other sources
+  trigger: 'shouldTerminate'
+  injected_message: ChatCompletionUserMessageParam
+}
+
 export type ContinueReason = string
 
 export type Result<T> = T | Promise<T>
@@ -137,6 +143,9 @@ export type CompletionLoopEventListeners = {
   onMessage?: (args: ReceivedCompletionLoopContext) => EventListenerResult
   onToolCallResult?: (
     args: ReceivedCompletionLoopContext & ToolCallRecord,
+  ) => EventListenerResult
+  onInjectedMessage?: (
+    args: ReceivedCompletionLoopContext & InjectedMessage,
   ) => EventListenerResult
 }
 
@@ -1019,7 +1028,8 @@ export class Client {
     let tool_registry = create_args.tool_registry ?? this.tools
 
     // expand all event listeners, so it is easy to spot out missing invokes
-    let { onResponse, onMessage, onToolCallResult } = callbacks ?? {}
+    let { onResponse, onMessage, onToolCallResult, onInjectedMessage } =
+      callbacks ?? {}
 
     let new_responses: CompletionResponse[] = []
     let new_messages: Array<ChatMessage> = []
@@ -1172,10 +1182,18 @@ export class Client {
         break
       }
       if (terminateResult) {
-        new_messages.push({
+        let message: ChatCompletionUserMessageParam = {
           role: 'user',
           content: terminateResult,
-        })
+        }
+        new_messages.push(message)
+        if (onInjectedMessage) {
+          await onInjectedMessage({
+            ...context,
+            trigger: 'shouldTerminate',
+            injected_message: message,
+          })
+        }
       }
     }
 
