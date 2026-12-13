@@ -12,6 +12,7 @@ import { AddFunctionArgs, ToolCall, ToolCallResult, ToolRegistry } from './tool'
 import { Stream } from 'openai/streaming'
 import { ConcurrentRunner, Runner, SequentialRunner } from './runner'
 import { CompletionUsage } from 'openai/resources.js'
+import { ChatCompletionAssistantMessageParam } from 'openai/resources'
 
 export type CreateClientArgs = {
   base_url: string
@@ -126,26 +127,32 @@ export type ToolCallRecord = {
   output: string
 }
 
-export type InjectedMessage = {
-  // TODO add compaction as other sources
-  trigger: 'shouldTerminate'
-  injected_message: ChatCompletionUserMessageParam
-}
+export type OnMessageContext =
+  ReceivedCompletionLoopContext<CompletionMessage> &
+    (
+      | { type: 'completion' }
+      | ({ type: 'tool' } & ToolCallRecord)
+      | {
+          type: 'continue'
+          /** the injected message from shouldTerminate */
+          continue_message: string
+        }
+    )
 
 export type ContinueReason = string
 
 export type Result<T> = T | Promise<T>
 
 export type CompletionLoopEventListeners = {
+  /** received from llm */
   onResponse?: (
     args: ReceivedCompletionLoopContext<ChatCompletionMessage | undefined>,
   ) => EventListenerResult
-  onMessage?: (args: ReceivedCompletionLoopContext) => EventListenerResult
+  /** including both message from llm, and message to llm */
+  onMessage?: (args: OnMessageContext) => EventListenerResult
+  /** send to llm in next step */
   onToolCallResult?: (
-    args: ReceivedCompletionLoopContext & ToolCallRecord,
-  ) => EventListenerResult
-  onInjectedMessage?: (
-    args: ReceivedCompletionLoopContext & InjectedMessage,
+    args: ReceivedCompletionLoopContext<ChatCompletionMessage> & ToolCallRecord,
   ) => EventListenerResult
 }
 
@@ -348,12 +355,12 @@ export type CreateCompletionLoopContext = {
   new_messages: ChatMessage[]
 }
 
-export type ReceivedCompletionLoopContext<MessageType = ChatCompletionMessage> =
+export type ReceivedCompletionLoopContext<MessageType = CompletionMessage> =
   CreateCompletionLoopContext & {
     /** currently received response */
     response: CompletionResponse
     /** currently received message (from model response) */
-    new_message: MessageType
+    completion_message: MessageType
     total_usage: Usage
   }
 
@@ -1028,8 +1035,7 @@ export class Client {
     let tool_registry = create_args.tool_registry ?? this.tools
 
     // expand all event listeners, so it is easy to spot out missing invokes
-    let { onResponse, onMessage, onToolCallResult, onInjectedMessage } =
-      callbacks ?? {}
+    let { onResponse, onMessage, onToolCallResult } = callbacks ?? {}
 
     let new_responses: CompletionResponse[] = []
     let new_messages: Array<ChatMessage> = []
@@ -1111,7 +1117,7 @@ export class Client {
         new_responses,
         new_messages,
         response: new_response,
-        new_message: new_message,
+        completion_message: new_message,
         total_usage,
       }
 
@@ -1119,7 +1125,7 @@ export class Client {
         await onResponse(context)
       }
       if (onMessage) {
-        await onMessage(context)
+        await onMessage({ ...context, type: 'completion' })
       }
 
       switch (choice.finish_reason) {
@@ -1162,6 +1168,13 @@ export class Client {
               guardToolCall,
             })
             new_messages.push(tool_call_record.tool_message)
+            if (onMessage) {
+              await onMessage({
+                ...context,
+                type: 'tool',
+                ...tool_call_record,
+              })
+            }
             if (onToolCallResult) {
               await onToolCallResult({
                 ...context,
@@ -1187,11 +1200,11 @@ export class Client {
           content: terminateResult,
         }
         new_messages.push(message)
-        if (onInjectedMessage) {
-          await onInjectedMessage({
+        if (onMessage) {
+          await onMessage({
             ...context,
-            trigger: 'shouldTerminate',
-            injected_message: message,
+            type: 'continue',
+            continue_message: terminateResult,
           })
         }
       }

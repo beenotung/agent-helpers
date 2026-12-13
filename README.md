@@ -81,17 +81,19 @@ let result = await client.completeWithTools({
 
 `max_steps` caps the loop whatever the condition decides. It defaults to the client's value and can be overridden per call; when it trips, the run ends with that step's tool results unread, and `max_steps_exceeded` marks the run as truncated.
 
-Returning a string appends a user message, and `onInjectedMessage` fires with it, so a caller can record what the loop added on its own:
+Returning a string appends a user message, and `onMessage` fires with `type: 'continue'`:
 
 ```typescript
 callbacks: {
-  onInjectedMessage({ trigger, injected_message }) {
-    console.log(`[${trigger}]`, injected_message.content)
+  onMessage(args) {
+    if (args.type === 'continue') {
+      console.log(args.continue_message)
+    }
   },
 },
 ```
 
-`injected_message` is the message the model receives on the next step, and `trigger` is `'shouldTerminate'` in this case.
+`onMessage` fires for every message appended to the context: the model's reply (`type: 'completion'`), a tool result (`type: 'tool'`), and the message injected after `shouldTerminate` returns a string (`type: 'continue'`). A tool result also fires `onToolCallResult`, which carries the executed call alongside its message — `onMessage` is the ordered stream, `onToolCallResult` is the detail.
 
 ## Tool Parameters
 
@@ -234,12 +236,17 @@ export type ToolCallRecord = {
   output: string
 }
 
-export type InjectedMessage = {
-  /** the cause of the injection */
-  trigger: 'shouldTerminate'
-  /** the message the model receives on the next step */
-  injected_message: ChatCompletionUserMessageParam
-}
+export type OnMessageContext =
+  ReceivedCompletionLoopContext<CompletionMessage> &
+    (
+      | { type: 'completion' }
+      | ({ type: 'tool' } & ToolCallRecord)
+      | {
+          type: 'continue'
+          /** the injected message from shouldTerminate */
+          continue_message: string
+        }
+    )
 
 export type ToolCallGuard = {
   /** screen the tool call before its arguments are parsed */
