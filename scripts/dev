@@ -1,0 +1,6 @@
+#!/bin/bash
+set -euo pipefail
+
+clear
+
+npx ts-node src/test/edit.ts 2>&1 | tee out.log
