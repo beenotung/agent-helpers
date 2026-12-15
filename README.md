@@ -81,6 +81,8 @@ let result = await client.completeWithTools({
 
 `max_steps` caps the loop whatever the condition decides. It defaults to the client's value and can be overridden per call; when it trips, the run ends with that step's tool results unread, and `max_steps_exceeded` marks the run as truncated.
 
+Returning `false` after a step that called no tools would send the model the same context again, so the loop injects `default_continue_message` instead. It carries an ` (attempt N)` suffix counting stalls since the last step that called tools, unless `inject_continue_attempt_count` is `false`. The condition receives `continue_attempts` — the attempt number its decision would produce — so it can stop after N stalls or quote the count itself.
+
 Returning a string appends a user message, and `onMessage` fires with `type: 'continue'`:
 
 ```typescript
@@ -183,6 +185,10 @@ export type CreateClientArgs = {
   default_model: string
   tools?: ToolRegistry
   max_steps: number
+  /** text injected when shouldTerminate returns false and the step called no tools */
+  default_continue_message?: string
+  /** append ` (attempt N)` to that text; defaults to true */
+  inject_continue_attempt_count?: boolean
 } & ({ runner: Runner } | { concurrency: number | false })
 
 export function createClient(args: CreateClientArgs): Client
@@ -208,7 +214,11 @@ export type LoopCondition = {
   /** overrides the client's `max_steps`; omit to use the client's value */
   max_steps?: number
   shouldTerminate: (
-    args: ReceivedCompletionLoopContext & { tool_calls: ToolCallRecord[] },
+    args: ReceivedCompletionLoopContext & {
+      tool_calls: ToolCallRecord[]
+      /** the attempt number this decision would produce */
+      continue_attempts: number
+    },
   ) => Result<boolean | ContinueReason>
 }
 
