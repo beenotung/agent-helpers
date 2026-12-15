@@ -21,6 +21,8 @@ export type CreateClientArgs = {
   tools?: ToolRegistry
   max_steps: number
   default_continue_message?: string
+  /** default true */
+  inject_continue_attempt_count?: boolean
 } & ({ runner: Runner } | { concurrency: number | false })
 
 export function createClient(args: CreateClientArgs) {
@@ -42,6 +44,7 @@ export function createClient(args: CreateClientArgs) {
     runner,
     max_steps: args.max_steps,
     default_continue_message: args.default_continue_message,
+    inject_continue_attempt_count: args.inject_continue_attempt_count,
   })
 }
 
@@ -112,6 +115,7 @@ export type LoopCondition = {
   shouldTerminate: (
     args: ReceivedCompletionLoopContext & {
       tool_calls: ToolCallRecord[]
+      continue_attempts: number
     },
   ) => Result<boolean | ContinueReason>
 }
@@ -457,6 +461,7 @@ export class Client {
   runner: Runner
   max_steps: number
   default_continue_message: string
+  inject_continue_attempt_count: boolean
 
   constructor(args: {
     client: OpenAI
@@ -465,6 +470,8 @@ export class Client {
     runner: Runner
     max_steps: number
     default_continue_message?: string
+    /** default true */
+    inject_continue_attempt_count?: boolean
   }) {
     this.client = args.client
     this.default_model = args.default_model
@@ -474,6 +481,8 @@ export class Client {
     this.default_continue_message =
       args.default_continue_message ||
       'Continue until the terminate condition is met.'
+    this.inject_continue_attempt_count =
+      args.inject_continue_attempt_count ?? true
   }
 
   clone(): Client {
@@ -484,6 +493,7 @@ export class Client {
       runner: this.runner.clone(),
       max_steps: this.max_steps,
       default_continue_message: this.default_continue_message,
+      inject_continue_attempt_count: this.inject_continue_attempt_count,
     })
     return client
   }
@@ -1203,6 +1213,7 @@ export class Client {
       let terminateResult = await shouldTerminate({
         ...context,
         tool_calls: tool_call_records,
+        continue_attempts: continue_attempts + 1,
       })
       if (terminateResult === true) {
         break
@@ -1213,7 +1224,9 @@ export class Client {
       }
       if (terminateResult) {
         continue_attempts++
-        terminateResult += ` (attempt ${continue_attempts})`
+        if (this.inject_continue_attempt_count) {
+          terminateResult += ` (attempt ${continue_attempts})`
+        }
         let message: ChatCompletionUserMessageParam = {
           role: 'user',
           content: terminateResult,
