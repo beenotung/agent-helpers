@@ -20,6 +20,7 @@ export type CreateClientArgs = {
   default_model: string
   tools?: ToolRegistry
   max_steps: number
+  default_continue_message?: string
 } & ({ runner: Runner } | { concurrency: number | false })
 
 export function createClient(args: CreateClientArgs) {
@@ -40,6 +41,7 @@ export function createClient(args: CreateClientArgs) {
     tools: args.tools,
     runner,
     max_steps: args.max_steps,
+    default_continue_message: args.default_continue_message,
   })
 }
 
@@ -454,6 +456,7 @@ export class Client {
   tools: ToolRegistry
   runner: Runner
   max_steps: number
+  default_continue_message: string
 
   constructor(args: {
     client: OpenAI
@@ -461,12 +464,16 @@ export class Client {
     tools?: ToolRegistry
     runner: Runner
     max_steps: number
+    default_continue_message?: string
   }) {
     this.client = args.client
     this.default_model = args.default_model
     this.tools = args.tools ?? new ToolRegistry()
     this.runner = args.runner
     this.max_steps = args.max_steps
+    this.default_continue_message =
+      args.default_continue_message ||
+      'Continue until the terminate condition is met.'
   }
 
   clone(): Client {
@@ -476,6 +483,7 @@ export class Client {
       tools: this.tools.clone(),
       runner: this.runner.clone(),
       max_steps: this.max_steps,
+      default_continue_message: this.default_continue_message,
     })
     return client
   }
@@ -1065,6 +1073,7 @@ export class Client {
 
     let steps = 0
     let max_steps_exceeded = false
+    let continue_attempts = 0
     for (;;) {
       if (steps >= max_steps) {
         max_steps_exceeded = true
@@ -1187,6 +1196,10 @@ export class Client {
       }
       let tool_call_records = await Promise.all(tool_call_record_promises)
 
+      if (tool_calls.length > 0) {
+        continue_attempts = 0
+      }
+
       let terminateResult = await shouldTerminate({
         ...context,
         tool_calls: tool_call_records,
@@ -1194,7 +1207,13 @@ export class Client {
       if (terminateResult === true) {
         break
       }
+      // give fallback continue message if not doing tool call, so the loop can be continued
+      if (!terminateResult && tool_calls.length === 0) {
+        terminateResult = this.default_continue_message
+      }
       if (terminateResult) {
+        continue_attempts++
+        terminateResult += ` (attempt ${continue_attempts})`
         let message: ChatCompletionUserMessageParam = {
           role: 'user',
           content: terminateResult,
