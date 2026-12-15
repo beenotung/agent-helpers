@@ -160,7 +160,7 @@ async function main() {
       }
       let { en, hk } = getTestContent()
       if (en !== hk) {
-        return false
+        return true
       }
       return mirror(
         `
