@@ -1,6 +1,6 @@
 {
   "name": "agent-helpers",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "commonjs",
   "description": "Helpers for building tool-calling agents on top of the OpenAI chat completions API.",
   "keywords": [],
