@@ -2,13 +2,9 @@
   "name": "agent-helpers",
   "version": "0.0.0",
   "type": "commonjs",
-  "description": "",
+  "description": "Helpers for building tool-calling agents on top of the OpenAI chat completions API.",
   "keywords": [],
-  "author": {
-    "name": "Beeno Tung",
-    "email": "aabbcc1241@yahoo.com.hk",
-    "url": "https://beeno-tung.surge.sh"
-  },
+  "author": "Beeno Tung <aabbcc1241@yahoo.com.hk> (https://beeno-tung.surge.sh)",
   "license": "BSD-2-Clause",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -34,5 +30,16 @@
     "cast.ts": "^1.22.0",
     "openai": "^6.49.0",
     "populate-env": "^2.6.1"
-  }
+  },
+  "directories": {
+    "doc": "docs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/beenotung/agent-helpers.git"
+  },
+  "bugs": {
+    "url": "https://github.com/beenotung/agent-helpers/issues"
+  },
+  "homepage": "https://github.com/beenotung/agent-helpers#readme"
 }
